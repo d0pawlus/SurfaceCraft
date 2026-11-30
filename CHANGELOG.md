@@ -11,6 +11,16 @@ are pull requests in <https://github.com/d0pawlus/SurfaceCraft>.
 
 ## [Unreleased]
 
+### Added
+
+- Failures of commands carry a stable code and the values of their message: the JSON a failing command
+  gives (CLI, MCP, scripts, the command log, the app control channel) is now
+  `{"kind", "message", "code", "args"}`; `kind` and `message` are unchanged. The codes are listed in
+  `docs/error-codes.md`. The Polish interface translates failures by code (`messages.pl.json`), and
+  tests keep every code, both locales and the documentation in step. Cancelled commands report the code
+  `cancelled` (kind `failed`, as before); `body.from_regions` faces have `skipped`, regions left out by
+  `scan.to_solid` have `reason_code`, and skipped attempts have `code`.
+
 ## [0.4.0] - 2026-12-01
 
 Fifteen days and thirteen merged pull requests after 0.3.0. The release closes two gaps that 0.3.0
@@ -36,13 +46,6 @@ through the kernel's own STEP crate.
 
 ### Added
 
-- Failures of commands carry a stable code and the values of their message: the JSON a failing command
-  gives (CLI, MCP, scripts, the command log, the app control channel) is now
-  `{"kind", "message", "code", "args"}`; `kind` and `message` are unchanged. The codes are listed in
-  `docs/error-codes.md`. The Polish interface translates failures by code (`messages.pl.json`), and
-  tests keep every code, both locales and the documentation in step. Cancelled commands report the code
-  `cancelled` (kind `failed`, as before); `body.from_regions` faces have `skipped`, regions left out by
-  `scan.to_solid` have `reason_code`, and skipped attempts have `code`.
 - `mesh.merge`: merges aligned scans of one part into one new mesh. Where scans overlap one layer is
   kept (the scan in which the surface lies farthest from its own border), the seam is closed by ball
   pivoting on scanned surface only, and kept vertices stay where they are (seam vertices of later
