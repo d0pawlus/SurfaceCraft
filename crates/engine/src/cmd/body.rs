@@ -1,5 +1,6 @@
 //! `body.*`: B-rep bodies through the kernel.
 use super::{CmdError, CmdResult, CommandSpec, ObjRef};
+use crate::messages as msg;
 use crate::{Session, command};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -37,7 +38,7 @@ impl BodyOut {
 }
 
 pub(crate) fn body_out(s: &Session, id: ObjectId) -> CmdResult<BodyOut> {
-    let b = s.doc.body(id).ok_or_else(|| CmdError::Params(format!("no body {id}")))?;
+    let b = s.doc.body(id).ok_or_else(|| CmdError::params(msg::common::NO_BODY, [id.to_string()]))?;
     let BodyInfo { counts, volume } = surfacecraft_kernel::solid::info(&b.brep);
     Ok(BodyOut { id, faces: counts.faces, edges: counts.edges, vertices: counts.vertices, volume })
 }
@@ -120,7 +121,7 @@ pub struct BlendIn {
 
 fn fillet(s: &mut Session, i: BlendIn) -> CmdResult<BodyOut> {
     let id = i.object.resolve(s, ObjectKind::Body)?;
-    let src = s.doc.body(id).ok_or_else(|| CmdError::Params(format!("no body {id}")))?;
+    let src = s.doc.body(id).ok_or_else(|| CmdError::params(msg::common::NO_BODY, [id.to_string()]))?;
     let out = solid::fillet(&src.brep, &i.edges, i.size)?;
     if let Some(b) = s.doc.body_mut(id) {
         b.brep = Arc::new(out);
@@ -130,7 +131,7 @@ fn fillet(s: &mut Session, i: BlendIn) -> CmdResult<BodyOut> {
 
 fn chamfer(s: &mut Session, i: BlendIn) -> CmdResult<BodyOut> {
     let id = i.object.resolve(s, ObjectKind::Body)?;
-    let src = s.doc.body(id).ok_or_else(|| CmdError::Params(format!("no body {id}")))?;
+    let src = s.doc.body(id).ok_or_else(|| CmdError::params(msg::common::NO_BODY, [id.to_string()]))?;
     let out = solid::chamfer(&src.brep, &i.edges, i.size)?;
     if let Some(b) = s.doc.body_mut(id) {
         b.brep = Arc::new(out);
@@ -167,11 +168,11 @@ pub struct ToMeshIn {
 
 fn to_mesh(s: &mut Session, i: ToMeshIn) -> CmdResult<crate::cmd::mesh::MeshInfo> {
     let id = i.object.resolve(s, ObjectKind::Body)?;
-    let b = s.doc.body(id).ok_or_else(|| CmdError::Params(format!("no body {id}")))?;
+    let b = s.doc.body(id).ok_or_else(|| CmdError::params(msg::common::NO_BODY, [id.to_string()]))?;
     if let Some(c) = i.chord
         && !(c.is_finite() && c > 0.0)
     {
-        return Err(CmdError::Params("chord must be positive".into()));
+        return Err(CmdError::params(msg::body::CHORD_MUST_BE_POSITIVE, []));
     }
     let m = surfacecraft_kernel::tess::tessellate(&b.brep, i.chord)?;
     let name = i.name.unwrap_or_else(|| format!("{} mesh", b.name));

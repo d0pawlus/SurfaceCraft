@@ -1,5 +1,6 @@
 //! `mesh.*`: scans and other triangle meshes.
 use super::{CmdError, CmdResult, CommandSpec, ObjRef, read_file, write_file};
+use crate::messages as msg;
 use crate::{Session, command};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -64,7 +65,7 @@ fn bounds(m: &Mesh) -> ([f64; 3], [f64; 3]) {
 }
 
 pub(crate) fn mesh_info(s: &Session, id: ObjectId) -> CmdResult<MeshInfo> {
-    let m = s.doc.mesh(id).ok_or_else(|| CmdError::Params(format!("no mesh {id}")))?;
+    let m = s.doc.mesh(id).ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [id.to_string()]))?;
     let (bbox_min, bbox_max) = bounds(&m.mesh);
     let working = m.working.as_ref().map(|w| {
         let (bbox_min, bbox_max) = bounds(&w.mesh);
@@ -205,7 +206,8 @@ fn add_imported(
     cloud: Option<CloudInfo>,
 ) -> CmdResult<ImportOut> {
     let id = s.doc.add_mesh(name, mesh);
-    let obj = s.doc.mesh_mut(id).ok_or_else(|| CmdError::Failed(format!("mesh {id} vanished on import")))?;
+    let obj =
+        s.doc.mesh_mut(id).ok_or_else(|| CmdError::failed(msg::mesh::MESH_VANISHED_ON_IMPORT, [id.to_string()]))?;
     obj.source_units = units.unwrap_or_default();
     obj.units_stated = units.is_some();
     let units_note = units::import_note(units, scale_factor);
@@ -223,12 +225,12 @@ fn load(s: &Session, path: &Option<String>, data: &Option<String>, format: Optio
             (read_file(s, p)?, stem, ext)
         }
         (None, Some(d)) => (base64::decode(d).map_err(CmdError::Params)?, "mesh".to_string(), None),
-        _ => return Err(CmdError::Params("give exactly one of `path` or `data`".into())),
+        _ => return Err(CmdError::params(msg::common::GIVE_EXACTLY_ONE_OF_PATH_OR, [])),
     };
     let fmt = format
         .or(ext_fmt)
         .or_else(|| MeshFormat::sniff(&bytes))
-        .ok_or_else(|| CmdError::Params("cannot tell the mesh format; pass `format`".into()))?;
+        .ok_or_else(|| CmdError::params(msg::mesh::CANNOT_TELL_THE_MESH_FORMAT_PASS, []))?;
     Ok((bytes, default_name, fmt))
 }
 
@@ -244,13 +246,11 @@ fn read_limits() -> Limits {
 /// The error of a scaling that leaves a coordinate that is not a number (a file with values near
 /// the largest floating-point numbers, times a large unit).
 fn overflow() -> CmdError {
-    CmdError::Params(
-        "a coordinate is not finite after scaling: the scale or the units are too large for these values".into(),
-    )
+    CmdError::params(msg::mesh::A_COORDINATE_IS_NOT_FINITE_AFTER, [])
 }
 
 fn check_factor(sc: f64) -> CmdResult<()> {
-    if sc.is_finite() && sc > 0.0 { Ok(()) } else { Err(CmdError::Params("scale must be positive".into())) }
+    if sc.is_finite() && sc > 0.0 { Ok(()) } else { Err(CmdError::params(msg::common::SCALE_MUST_BE_POSITIVE, [])) }
 }
 
 fn scaled(mut mesh: Mesh, scale: Option<f64>) -> CmdResult<Mesh> {
@@ -274,7 +274,8 @@ fn from_cloud(mut cloud: PointCloud, scale: Option<f64>, opts: &ReconstructOpts)
             return Err(overflow());
         }
     }
-    let (mesh, r) = reconstruct(&cloud, &opts.params()).map_err(|e| CmdError::Failed(format!("point cloud: {e}")))?;
+    let (mesh, r) = reconstruct(&cloud, &opts.params())
+        .map_err(|e| CmdError::failed(msg::mesh::POINT_CLOUD_FAILED, [e.to_string()]))?;
     let info = CloudInfo {
         points: r.points,
         duplicates_removed: r.duplicates_removed,
@@ -395,15 +396,14 @@ pub struct ExportIn {
 
 /// The geometry `mesh.export` writes: the working copy when `working`, else the original.
 fn exported_mesh(s: &Session, id: ObjectId, working: bool) -> CmdResult<Arc<Mesh>> {
-    let obj = s.doc.mesh(id).ok_or_else(|| CmdError::Params(format!("no mesh {id}")))?;
+    let obj = s.doc.mesh(id).ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [id.to_string()]))?;
     if !working {
         return Ok(obj.mesh.clone());
     }
-    obj.working.as_ref().map(|w| w.mesh.clone()).ok_or_else(|| {
-        CmdError::Params(format!(
-            "mesh {id} has no working copy; export the original or start one with mesh.working_begin"
-        ))
-    })
+    obj.working
+        .as_ref()
+        .map(|w| w.mesh.clone())
+        .ok_or_else(|| CmdError::params(msg::mesh::MESH_HAS_NO_WORKING_COPY_EXPORT, [id.to_string()]))
 }
 
 /// Export result.
@@ -499,17 +499,16 @@ pub(crate) fn build_transform(
 ) -> CmdResult<Transform> {
     let mut t = Transform::identity();
     if let Some(m) = matrix {
-        t = Transform::from_rows(&m)
-            .ok_or_else(|| CmdError::Params("matrix is not a finite rigid transform".into()))?;
+        t = Transform::from_rows(&m).ok_or_else(|| CmdError::params(msg::mesh::MATRIX_IS_NOT_A_FINITE_RIGID, []))?;
     }
     if let Some(r) = rotate {
         let axis = Vec3::from(r.axis);
         if !surfacecraft_geom::finite_vec(&axis) || axis.norm() < 1e-12 || !r.degrees.is_finite() {
-            return Err(CmdError::Params("rotation needs a finite non-zero axis and angle".into()));
+            return Err(CmdError::params(msg::mesh::ROTATION_NEEDS_A_FINITE_NON_ZERO, []));
         }
         let c = Vec3::from(r.center.unwrap_or([0.0; 3]));
         if !surfacecraft_geom::finite_vec(&c) {
-            return Err(CmdError::Params("rotation centre must be finite".into()));
+            return Err(CmdError::params(msg::mesh::ROTATION_CENTRE_MUST_BE_FINITE, []));
         }
         let rot = Transform::translation(c)
             .then_after(&Transform::rotation_axis_angle(&axis, r.degrees.to_radians()))
@@ -519,7 +518,7 @@ pub(crate) fn build_transform(
     if let Some(tr) = translate {
         let v = Vec3::from(tr);
         if !surfacecraft_geom::finite_vec(&v) {
-            return Err(CmdError::Params("translation must be finite".into()));
+            return Err(CmdError::params(msg::mesh::TRANSLATION_MUST_BE_FINITE, []));
         }
         t = Transform::translation(v).then_after(&t);
     }
@@ -529,7 +528,7 @@ pub(crate) fn build_transform(
 fn transform(s: &mut Session, i: TransformIn) -> CmdResult<TransformOut> {
     let id = i.object.resolve(s, ObjectKind::Mesh)?;
     let t = build_transform(i.matrix, i.rotate.as_ref(), i.translate)?;
-    let obj = s.doc.mesh_mut(id).ok_or_else(|| CmdError::Params(format!("no mesh {id}")))?;
+    let obj = s.doc.mesh_mut(id).ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [id.to_string()]))?;
     obj.transform_rigid(&t);
     Ok(TransformOut { id, matrix: t.to_rows() })
 }
@@ -589,11 +588,11 @@ fn synth_mesh(i: &SynthIn) -> CmdResult<Mesh> {
     let sz = i.size.clone().unwrap_or_default();
     let d = |k: usize, def: f64| sz.get(k).copied().unwrap_or(def);
     if sz.iter().any(|v| !v.is_finite() || *v <= 0.0) {
-        return Err(CmdError::Params("sizes must be positive".into()));
+        return Err(CmdError::params(msg::mesh::SIZES_MUST_BE_POSITIVE, []));
     }
     let c = Point3::from(i.center.unwrap_or([0.0; 3]));
     if !surfacecraft_geom::finite(&c) {
-        return Err(CmdError::Params("center must be finite".into()));
+        return Err(CmdError::params(msg::mesh::CENTER_MUST_BE_FINITE, []));
     }
     let n = i.resolution.unwrap_or(64).clamp(4, 2048);
     Ok(match i.shape {
@@ -613,7 +612,7 @@ fn synth_cmd(s: &mut Session, i: SynthIn) -> CmdResult<MeshInfo> {
     let mut rng = Rng::new(i.seed.unwrap_or(1));
     if let Some(sigma) = i.noise {
         if !(sigma.is_finite() && sigma >= 0.0) {
-            return Err(CmdError::Params("noise must be ≥ 0".into()));
+            return Err(CmdError::params(msg::mesh::NOISE_MUST_BE_0, []));
         }
         synth::add_noise(&mut m, sigma, &mut rng);
     }

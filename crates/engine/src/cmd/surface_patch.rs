@@ -11,6 +11,7 @@ mod data;
 mod sides;
 
 use super::{CmdError, CmdResult, CommandSpec, ObjRef};
+use crate::messages as msg;
 use crate::{Session, command};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -355,12 +356,12 @@ fn side_outs(report: &surfacecraft_kernel::patch_fit::Report, order: &[usize]) -
 
 /// The error of a failed fit; when the data were not flattened (the region was too large or did not
 /// flatten) the note that says so is added, because the plane of the outline may be why it failed.
-fn fit_error(e: KernelError, warnings: &[String]) -> CmdError {
+fn fit_error(e: KernelError, plane_note: Option<&str>) -> CmdError {
     if matches!(e, KernelError::Cancelled) {
         return super::cancelled();
     }
-    match warnings.iter().find(|w| w.contains("the plane of the outline is used")) {
-        Some(note) => CmdError::Failed(format!("{e}; note: {note}")),
+    match plane_note {
+        Some(note) => CmdError::failed(msg::surface::FIT_FAILED_WITH_NOTE, [e.to_string(), note.to_string()]),
         None => e.into(),
     }
 }
@@ -382,6 +383,7 @@ fn patch_cmd(s: &mut Session, i: PatchIn) -> CmdResult<PatchOut> {
     let got =
         data::gather(scan.as_ref(), &outline, st.gap_tolerance, MAX_DATA, st.max_flatten, &mut warnings, &s.cancel)?;
     let order: Vec<usize> = outline.iter().map(|r| r.index).collect();
+    let plane_note = got.plane_note.clone();
     let parameters = if got.side_uv.is_some() { "flattened" } else { "plane" };
     let request = Request {
         sides: kernel_sides(outline, &got),
@@ -398,7 +400,7 @@ fn patch_cmd(s: &mut Session, i: PatchIn) -> CmdResult<PatchOut> {
         side_ids: order.clone(),
     };
     let Patch { sheet, report, .. } =
-        fit_patch_cancellable(&request, &s.cancel).map_err(|e| fit_error(e, &warnings))?;
+        fit_patch_cancellable(&request, &s.cancel).map_err(|e| fit_error(e, plane_note.as_deref()))?;
 
     let id = add_patch(s, i.name, scan.as_ref().and_then(|sc| sc.region), sheet, &report)?;
     Ok(patch_out(id, report, parameters, &order, warnings))

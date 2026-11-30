@@ -3,6 +3,7 @@
 use super::{ContinuityIn, FaceRefIn, SideIn};
 use crate::Session;
 use crate::cmd::{CmdError, CmdResult, ObjRef};
+use crate::messages as msg;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use surfacecraft_doc::{ObjectId, ObjectKind};
@@ -91,11 +92,9 @@ impl Edges {
             let lines: Vec<Vec<V3>> = topo.edges.iter().map(|e| e.iter().map(|p| [p.x, p.y, p.z]).collect()).collect();
             slot.insert(lines);
         }
-        self.0
-            .get(&id.0)
-            .and_then(|l| l.get(edge))
-            .cloned()
-            .ok_or_else(|| CmdError::Failed(format!("edge {edge} of {id} could not be sampled")))
+        self.0.get(&id.0).and_then(|l| l.get(edge)).cloned().ok_or_else(|| {
+            CmdError::failed(msg::surface::EDGE_OF_COULD_NOT_BE_SAMPLED, [edge.to_string(), id.to_string()])
+        })
     }
 }
 
@@ -155,7 +154,10 @@ pub(super) fn resolve(s: &Session, sides: &[SideIn]) -> CmdResult<Vec<Resolved>>
                 }
                 let line = edges.polyline(id, &brep, e)?;
                 if line.len() < 2 {
-                    return Err(CmdError::Failed(format!("side {i}: edge {e} of {id} could not be sampled")));
+                    return Err(CmdError::failed(
+                        msg::surface::SIDE_EDGE_OF_COULD_NOT_BE,
+                        [i.to_string(), e.to_string(), id.to_string()],
+                    ));
                 }
                 (line, Some((brep, e)))
             }
@@ -181,11 +183,18 @@ pub(super) fn resolve(s: &Session, sides: &[SideIn]) -> CmdResult<Vec<Resolved>>
 }
 
 fn open_loop(a: usize, b: usize, gap: f64, at: V3, limit: f64) -> CmdError {
-    CmdError::Failed(format!(
-        "the sides do not close: side {a} ends {gap:.4} mm from the nearest end of side {b}, at ({:.3}, {:.3}, {:.3}); \
-         gaps up to gap_tolerance = {limit} mm are closed",
-        at[0], at[1], at[2]
-    ))
+    CmdError::failed(
+        msg::surface::THE_SIDES_DO_NOT_CLOSE_SIDE,
+        [
+            a.to_string(),
+            format!("{gap:.4}"),
+            b.to_string(),
+            format!("{:.3}", at[0]),
+            format!("{:.3}", at[1]),
+            format!("{:.3}", at[2]),
+            limit.to_string(),
+        ],
+    )
 }
 
 fn midpoint(a: V3, b: V3) -> V3 {

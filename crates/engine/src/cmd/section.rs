@@ -3,6 +3,7 @@
 //! the stack: the draft per side and the taper of the outline radii), and the chains written as
 //! 2-D drawings in plane coordinates (DXF or SVG).
 use super::{CmdError, CmdResult, CommandSpec, ObjRef, write_file};
+use crate::messages as msg;
 use crate::{Session, command};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -203,7 +204,7 @@ pub struct SheetOut {
 /// The mesh an object reference names, shared rather than copied.
 fn mesh_of(s: &Session, r: &ObjRef) -> CmdResult<Arc<Mesh>> {
     let id = r.resolve(s, ObjectKind::Mesh)?;
-    s.doc.mesh(id).map(|m| m.mesh.clone()).ok_or_else(|| CmdError::Params(format!("no mesh {id}")))
+    s.doc.mesh(id).map(|m| m.mesh.clone()).ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [id.to_string()]))
 }
 
 /// The planes of a stack, checked.
@@ -223,16 +224,16 @@ fn planes(
 ) -> CmdResult<Planes> {
     let frame =
         PlaneFrame::new(Point3::from(origin.unwrap_or([0.0; 3])), Vec3::from(normal.unwrap_or([0.0, 0.0, 1.0])))
-            .ok_or_else(|| CmdError::Params("the planes need a finite origin and a non-zero, finite normal".into()))?;
+            .ok_or_else(|| CmdError::params(msg::section::THE_PLANES_NEED_A_FINITE_ORIGIN, []))?;
     let (start, step, count) = (start.unwrap_or(0.0), step.unwrap_or(0.0), count.unwrap_or(1));
     if !(start.is_finite() && step.is_finite()) {
-        return Err(CmdError::Params("start and step must be finite (mm)".into()));
+        return Err(CmdError::params(msg::section::START_AND_STEP_MUST_BE_FINITE, []));
     }
     if count == 0 || count > MAX_LEVELS {
-        return Err(CmdError::Params(format!("count must be between 1 and {MAX_LEVELS}")));
+        return Err(CmdError::params(msg::section::COUNT_MUST_BE_BETWEEN_1_AND, [MAX_LEVELS.to_string()]));
     }
     if count > 1 && step == 0.0 {
-        return Err(CmdError::Params("a stack of more than one plane needs a non-zero step".into()));
+        return Err(CmdError::params(msg::section::A_STACK_OF_MORE_THAN_ONE, []));
     }
     Ok(Planes { frame, start, step, count })
 }
@@ -302,7 +303,7 @@ fn sheet_cmd(s: &mut Session, i: SheetIn) -> CmdResult<SheetOut> {
     let p = planes(i.origin, i.normal, i.start, i.step, i.count)?;
     let tol = i.tolerance.unwrap_or(DEFAULT_TOLERANCE);
     if !(tol.is_finite() && tol >= 0.0) {
-        return Err(CmdError::Params("tolerance must be zero or positive (mm)".into()));
+        return Err(CmdError::params(msg::section::TOLERANCE_MUST_BE_ZERO_OR_POSITIVE, []));
     }
     let mut layers = Vec::with_capacity(p.count);
     let mut chains = 0usize;

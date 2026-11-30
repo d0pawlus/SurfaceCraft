@@ -5,6 +5,7 @@
 //! read whole, within the ordinary limits, and clustered in memory.
 use super::read_limits;
 use crate::cmd::{CmdError, CmdResult};
+use crate::messages as msg;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use surfacecraft_geom::{Mesh, lod};
@@ -46,10 +47,10 @@ pub(crate) type ReducedMesh = (Mesh, ReducedOut);
 /// The hint added to a limit error of an import that asked for no reduction.
 pub(crate) fn limit_hint(e: &IoError, reduce_to: Option<usize>) -> CmdError {
     match e {
-        IoError::Limit(m) if reduce_to.is_none() => CmdError::Failed(format!(
-            "{m}; import it with `reduce_to` (at most {}) to reduce it while it is read",
-            read_limits().max_triangles
-        )),
+        IoError::Limit(m) if reduce_to.is_none() => CmdError::failed(
+            msg::mesh::IMPORT_IT_WITH_REDUCE_TO_AT,
+            [m.to_string(), (read_limits().max_triangles).to_string()],
+        ),
         other => CmdError::Failed(other.to_string()),
     }
 }
@@ -60,7 +61,7 @@ pub(crate) fn check_target(target: usize) -> CmdResult<()> {
     if (MIN_REDUCE_TO..=max).contains(&target) {
         Ok(())
     } else {
-        Err(CmdError::Params(format!("reduce_to must be between {MIN_REDUCE_TO} and {max}")))
+        Err(CmdError::params(msg::mesh::REDUCE_TO_MUST_BE_BETWEEN_AND, [MIN_REDUCE_TO.to_string(), max.to_string()]))
     }
 }
 
@@ -88,7 +89,8 @@ pub(crate) fn reduce_in_memory(mesh: &Mesh, target: usize) -> CmdResult<Option<R
     if source <= target {
         return Ok(None);
     }
-    let coarse = lod::cluster(mesh, target).ok_or_else(|| CmdError::Failed("the mesh could not be reduced".into()))?;
+    let coarse =
+        lod::cluster(mesh, target).ok_or_else(|| CmdError::failed(msg::mesh::THE_MESH_COULD_NOT_BE_REDUCED, []))?;
     let max_error = coarse.max_displacement(mesh);
     let mut reduced = coarse.mesh;
     reduced.remove_degenerate(0.0);

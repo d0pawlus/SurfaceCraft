@@ -1,5 +1,6 @@
 //! `sketch.*`: 2-D sketches with constraints, and sketches from mesh sections.
 use super::{CmdError, CmdResult, CommandSpec, ObjRef};
+use crate::messages as msg;
 use crate::{Session, command};
 mod dimension;
 use dimension::{ConstraintIn, with_constraints, with_edit};
@@ -56,7 +57,7 @@ pub struct MoveOut {
 }
 
 fn out(s: &Session, id: ObjectId, failed: usize) -> CmdResult<SketchOut> {
-    let o = s.doc.sketch(id).ok_or_else(|| CmdError::Params(format!("no sketch {id}")))?;
+    let o = s.doc.sketch(id).ok_or_else(|| CmdError::params(msg::sketch::NO_SKETCH, [id.to_string()]))?;
     Ok(SketchOut {
         id,
         points: o.sketch.points.len(),
@@ -79,7 +80,7 @@ fn unsatisfied(sk: &Sketch, rep: &SolveReport) -> Option<String> {
 /// Stores a solved sketch and its report, and replays the history that depends on it. A sketch
 /// with dimension expressions that cannot be satisfied is marked, so features reading it fail.
 pub(crate) fn commit_solved(s: &mut Session, id: ObjectId, sk: Sketch, rep: SolveReport) -> CmdResult<SketchOut> {
-    let o = s.doc.sketch_mut(id).ok_or_else(|| CmdError::Params(format!("no sketch {id}")))?;
+    let o = s.doc.sketch_mut(id).ok_or_else(|| CmdError::params(msg::sketch::NO_SKETCH, [id.to_string()]))?;
     o.error = unsatisfied(&sk, &rep);
     o.sketch = sk;
     o.report = Some(rep);
@@ -89,7 +90,7 @@ pub(crate) fn commit_solved(s: &mut Session, id: ObjectId, sk: Sketch, rep: Solv
 
 /// The sketch as it is solved: dimension expressions evaluated into their constraints first.
 pub(crate) fn solved(s: &Session, id: ObjectId) -> CmdResult<(Sketch, SolveReport)> {
-    let o = s.doc.sketch(id).ok_or_else(|| CmdError::Params(format!("no sketch {id}")))?;
+    let o = s.doc.sketch(id).ok_or_else(|| CmdError::params(msg::sketch::NO_SKETCH, [id.to_string()]))?;
     let mut sk = if o.sketch.dim_exprs.is_empty() {
         o.sketch.clone()
     } else {
@@ -133,8 +134,7 @@ fn plane(p: &PlaneIn) -> CmdResult<SketchPlane> {
         }
         _ => None,
     };
-    pl.filter(SketchPlane::is_valid)
-        .ok_or_else(|| CmdError::Params("plane needs `normal`, or `x` and `y`, finite and non-degenerate".into()))
+    pl.filter(SketchPlane::is_valid).ok_or_else(|| CmdError::params(msg::sketch::PLANE_NEEDS_NORMAL_OR_X_AND, []))
 }
 
 /// Create parameters.
@@ -211,9 +211,9 @@ fn point_at(sk: &mut Sketch, p: [f64; 2]) -> usize {
 
 fn add(s: &mut Session, i: AddIn) -> CmdResult<SketchOut> {
     let id = i.sketch.resolve(s, ObjectKind::Sketch)?;
-    let o = s.doc.sketch_mut(id).ok_or_else(|| CmdError::Params(format!("no sketch {id}")))?;
+    let o = s.doc.sketch_mut(id).ok_or_else(|| CmdError::params(msg::sketch::NO_SKETCH, [id.to_string()]))?;
     if o.sketch.points.len() + i.entities.len() * 4 > surfacecraft_sketch::MAX_ITEMS {
-        return Err(CmdError::Params("the sketch would be too large".into()));
+        return Err(CmdError::params(msg::sketch::THE_SKETCH_WOULD_BE_TOO_LARGE, []));
     }
     for e in &i.entities {
         let pts: Vec<[f64; 2]> = match e {
@@ -223,13 +223,13 @@ fn add(s: &mut Session, i: AddIn) -> CmdResult<SketchOut> {
             NewEntity::Polygon { points } => points.clone(),
         };
         if pts.iter().flatten().any(|v| !v.is_finite()) {
-            return Err(CmdError::Params("coordinates must be finite".into()));
+            return Err(CmdError::params(msg::sketch::COORDINATES_MUST_BE_FINITE, []));
         }
         match e {
             NewEntity::Line { from, to } => {
                 let (a, b) = (point_at(&mut o.sketch, *from), point_at(&mut o.sketch, *to));
                 if a == b {
-                    return Err(CmdError::Params("a line needs two different points".into()));
+                    return Err(CmdError::params(msg::sketch::A_LINE_NEEDS_TWO_DIFFERENT_POINTS, []));
                 }
                 o.sketch.entities.push(Entity::Line { a, b });
             }
@@ -240,14 +240,14 @@ fn add(s: &mut Session, i: AddIn) -> CmdResult<SketchOut> {
             }
             NewEntity::Circle { center, radius } => {
                 if !(radius.is_finite() && *radius > 0.0) {
-                    return Err(CmdError::Params("radius must be positive".into()));
+                    return Err(CmdError::params(msg::sketch::RADIUS_MUST_BE_POSITIVE, []));
                 }
                 let c = point_at(&mut o.sketch, *center);
                 o.sketch.entities.push(Entity::Circle { center: c, radius: *radius });
             }
             NewEntity::Polygon { points } => {
                 if points.len() < 3 {
-                    return Err(CmdError::Params("a polygon needs 3 points".into()));
+                    return Err(CmdError::params(msg::sketch::A_POLYGON_NEEDS_3_POINTS, []));
                 }
                 let ids: Vec<usize> = points.iter().map(|p| point_at(&mut o.sketch, *p)).collect();
                 for k in 0..ids.len() {
@@ -274,7 +274,7 @@ pub struct ConstrainIn {
 
 fn constrain(s: &mut Session, i: ConstrainIn) -> CmdResult<SketchOut> {
     let id = i.sketch.resolve(s, ObjectKind::Sketch)?;
-    let o = s.doc.sketch(id).ok_or_else(|| CmdError::Params(format!("no sketch {id}")))?;
+    let o = s.doc.sketch(id).ok_or_else(|| CmdError::params(msg::sketch::NO_SKETCH, [id.to_string()]))?;
     let next = with_constraints(&o.sketch, &i.constraints, &s.doc.params)?;
     // validate before touching the history (the engine rolls back on error)
     next.validate().map_err(|e| CmdError::Params(e.to_string()))?;
@@ -299,7 +299,7 @@ pub struct EditIn {
 
 fn edit(s: &mut Session, i: EditIn) -> CmdResult<SketchOut> {
     let id = i.sketch.resolve(s, ObjectKind::Sketch)?;
-    let o = s.doc.sketch(id).ok_or_else(|| CmdError::Params(format!("no sketch {id}")))?;
+    let o = s.doc.sketch(id).ok_or_else(|| CmdError::params(msg::sketch::NO_SKETCH, [id.to_string()]))?;
     let next = with_edit(&o.sketch, i.index, i.constraint.as_ref(), &s.doc.params)?;
     next.validate().map_err(|e| CmdError::Params(e.to_string()))?;
     // a plain number (or a removal) wins over the expression the dimension had; say so
@@ -329,11 +329,11 @@ pub struct MovePointIn {
 fn move_point(s: &mut Session, i: MovePointIn) -> CmdResult<SketchOut> {
     let id = i.sketch.resolve(s, ObjectKind::Sketch)?;
     if !i.to.iter().all(|v| v.is_finite()) {
-        return Err(CmdError::Params("coordinates must be finite".into()));
+        return Err(CmdError::params(msg::sketch::COORDINATES_MUST_BE_FINITE, []));
     }
-    let o = s.doc.sketch(id).ok_or_else(|| CmdError::Params(format!("no sketch {id}")))?;
+    let o = s.doc.sketch(id).ok_or_else(|| CmdError::params(msg::sketch::NO_SKETCH, [id.to_string()]))?;
     if i.point >= o.sketch.points.len() {
-        return Err(CmdError::Params(format!("point {} does not exist", i.point)));
+        return Err(CmdError::params(msg::sketch::POINT_DOES_NOT_EXIST, [i.point.to_string()]));
     }
     let m = surfacecraft_sketch::move_point(&o.sketch, i.point, i.to).map_err(|e| CmdError::Params(e.to_string()))?;
     let moved = MoveOut { point: i.point, position: m.position, reached: m.reached(), remaining: m.remaining };
@@ -374,13 +374,17 @@ pub struct SectionIn {
 
 fn from_section(s: &mut Session, i: SectionIn) -> CmdResult<SketchOut> {
     let mesh = i.mesh.resolve(s, ObjectKind::Mesh)?;
-    let m = s.doc.mesh(mesh).map(|m| m.mesh.clone()).ok_or_else(|| CmdError::Params(format!("no mesh {mesh}")))?;
+    let m = s
+        .doc
+        .mesh(mesh)
+        .map(|m| m.mesh.clone())
+        .ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [mesh.to_string()]))?;
     let pl = SketchPlane::from_normal(i.origin, i.normal)
         .filter(SketchPlane::is_valid)
-        .ok_or_else(|| CmdError::Params("section plane must be finite with a non-zero normal".into()))?;
+        .ok_or_else(|| CmdError::params(msg::sketch::SECTION_PLANE_MUST_BE_FINITE_WITH, []))?;
     let tol = i.tolerance.unwrap_or(0.05);
     if !(tol.is_finite() && tol > 0.0) {
-        return Err(CmdError::Params("tolerance must be positive".into()));
+        return Err(CmdError::params(msg::common::TOLERANCE_MUST_BE_POSITIVE, []));
     }
     let polys = section(&m, &Point3::from(i.origin), &Vec3::from(i.normal));
     // the longest closed section (or longest open one)
@@ -388,11 +392,11 @@ fn from_section(s: &mut Session, i: SectionIn) -> CmdResult<SketchOut> {
     let best = polys
         .iter()
         .max_by(|a, b| (a.closed, len(a)).partial_cmp(&(b.closed, len(b))).unwrap_or(std::cmp::Ordering::Equal))
-        .ok_or_else(|| CmdError::Failed("the plane does not cut the mesh".into()))?;
+        .ok_or_else(|| CmdError::failed(msg::sketch::THE_PLANE_DOES_NOT_CUT_THE, []))?;
     let pts2: Vec<[f64; 2]> = best.points.iter().map(|p| pl.to_2d(p)).collect();
     let sk = fit_polyline(pl, &pts2, best.closed, tol);
     if sk.entities.is_empty() {
-        return Err(CmdError::Failed("no lines or arcs could be fitted to the section".into()));
+        return Err(CmdError::failed(msg::sketch::NO_LINES_OR_ARCS_COULD_BE, []));
     }
     let id = s.doc.add_sketch(i.name.as_deref().unwrap_or("section"), sk);
     resolve(s, id)
@@ -452,25 +456,29 @@ pub struct FitChainsOut {
 
 fn fit_chains_cmd(s: &mut Session, i: FitChainsIn) -> CmdResult<FitChainsOut> {
     let mesh = i.mesh.resolve(s, ObjectKind::Mesh)?;
-    let m = s.doc.mesh(mesh).map(|m| m.mesh.clone()).ok_or_else(|| CmdError::Params(format!("no mesh {mesh}")))?;
+    let m = s
+        .doc
+        .mesh(mesh)
+        .map(|m| m.mesh.clone())
+        .ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [mesh.to_string()]))?;
     let pl = SketchPlane::from_normal(i.origin, i.normal)
         .filter(SketchPlane::is_valid)
-        .ok_or_else(|| CmdError::Params("section plane must be finite with a non-zero normal".into()))?;
+        .ok_or_else(|| CmdError::params(msg::sketch::SECTION_PLANE_MUST_BE_FINITE_WITH, []))?;
     let sigma = i.noise_sigma.unwrap_or(0.0);
     if !(sigma.is_finite() && (0.0..=1e6).contains(&sigma)) {
-        return Err(CmdError::Params("noise_sigma must be finite and not negative".into()));
+        return Err(CmdError::params(msg::sketch::NOISE_SIGMA_MUST_BE_FINITE_AND, []));
     }
     let tol = i.tolerance.unwrap_or_else(|| ChainOptions::tolerance_for_noise(sigma));
     if !(tol.is_finite() && tol > 0.0 && tol <= 1e6) {
-        return Err(CmdError::Params("tolerance must be positive".into()));
+        return Err(CmdError::params(msg::common::TOLERANCE_MUST_BE_POSITIVE, []));
     }
     let angle = i.angle_tolerance_degrees.unwrap_or(1.0);
     if !(angle.is_finite() && angle > 0.0 && angle <= 20.0) {
-        return Err(CmdError::Params("angle_tolerance_degrees must be in (0, 20]".into()));
+        return Err(CmdError::params(msg::sketch::ANGLE_TOLERANCE_DEGREES_MUST_BE_IN, []));
     }
     let polys = section(&m, &Point3::from(i.origin), &Vec3::from(i.normal));
     if polys.is_empty() {
-        return Err(CmdError::Failed("the plane does not cut the mesh".into()));
+        return Err(CmdError::failed(msg::sketch::THE_PLANE_DOES_NOT_CUT_THE, []));
     }
     let len = |p: &surfacecraft_geom::section::Polyline| p.points.windows(2).map(|w| (w[1] - w[0]).norm()).sum::<f64>();
     let mut order: Vec<(bool, f64, usize)> = polys.iter().enumerate().map(|(k, p)| (p.closed, len(p), k)).collect();
@@ -488,7 +496,7 @@ fn fit_chains_cmd(s: &mut Session, i: FitChainsIn) -> CmdResult<FitChainsOut> {
     let fit = fit_chains(&pl, &chains, &opts);
     if fit.sketch.entities.is_empty() {
         let why = fit.chains.iter().find_map(|c| c.note.clone()).unwrap_or_default();
-        return Err(CmdError::Failed(format!("no lines or arcs could be fitted to the section: {why}")));
+        return Err(CmdError::failed(msg::sketch::NO_LINES_OR_ARCS_FITTED_TO_SECTION, [why.to_string()]));
     }
     let frame = fit.frame_rotation_degrees;
     let id = s.doc.add_sketch(i.name.as_deref().unwrap_or("section"), fit.sketch);

@@ -3,6 +3,7 @@ use super::deps::{Dependents, scaled_mesh};
 use super::units::{LeftAlone, left_alone};
 use crate::Session;
 use crate::cmd::{CmdError, CmdResult, ObjRef};
+use crate::messages as msg;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -57,7 +58,7 @@ fn finite3(v: [f64; 3]) -> CmdResult<Vec3> {
     if surfacecraft_geom::finite_vec(&v) {
         Ok(v)
     } else {
-        Err(CmdError::Params("the points and the origin must be finite".into()))
+        Err(CmdError::params(msg::mesh::THE_POINTS_AND_THE_ORIGIN_MUST, []))
     }
 }
 
@@ -66,31 +67,31 @@ pub(super) fn scale_from_length(s: &mut Session, i: ScaleIn) -> CmdResult<ScaleO
     let (from, to) = (finite3(i.from)?, finite3(i.to)?);
     let measured = (to - from).norm();
     if !(measured >= MIN_DISTANCE) {
-        return Err(CmdError::Params("the two points coincide: they must define a length".into()));
+        return Err(CmdError::params(msg::mesh::THE_TWO_POINTS_COINCIDE_THEY_MUST, []));
     }
     if !(i.length.is_finite() && i.length > 0.0) {
-        return Err(CmdError::Params("length must be a positive number".into()));
+        return Err(CmdError::params(msg::mesh::LENGTH_MUST_BE_A_POSITIVE_NUMBER, []));
     }
     let factor = i.length / measured;
     if !(factor >= FACTOR_RANGE.0 && factor <= FACTOR_RANGE.1) {
-        return Err(CmdError::Params(format!(
-            "the scale factor {factor:e} is outside {:e}..{:e}: check the length and the points",
-            FACTOR_RANGE.0, FACTOR_RANGE.1
-        )));
+        return Err(CmdError::params(
+            msg::mesh::THE_SCALE_FACTOR_IS_OUTSIDE_CHECK,
+            [format!("{factor:e}"), format!("{:e}", FACTOR_RANGE.0), format!("{:e}", FACTOR_RANGE.1)],
+        ));
     }
-    let obj = s.doc.mesh(id).ok_or_else(|| CmdError::Params(format!("no mesh {id}")))?;
+    let obj = s.doc.mesh(id).ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [id.to_string()]))?;
     let origin = match i.origin {
         Some(o) => finite3(o)?,
         None => obj.mesh.centroid().coords,
     };
-    let too_big = || CmdError::Params("the scaled mesh would not be finite".into());
+    let too_big = || CmdError::params(msg::mesh::THE_SCALED_MESH_WOULD_NOT_BE, []);
     let scaled = scaled_mesh(&obj.mesh, &origin, factor).ok_or_else(too_big)?;
     let working =
         obj.working.as_ref().map(|w| scaled_mesh(&w.mesh, &origin, factor).ok_or_else(too_big)).transpose()?;
     let deps = Dependents::of(&s.doc, id);
     deps.check(&s.doc)?;
     let done = deps.rescale(&mut s.doc, &origin, factor)?;
-    let obj = s.doc.mesh_mut(id).ok_or_else(|| CmdError::Params(format!("no mesh {id}")))?;
+    let obj = s.doc.mesh_mut(id).ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [id.to_string()]))?;
     obj.mesh = Arc::new(scaled);
     obj.rescaled = true;
     if let (Some(w), Some(m)) = (obj.working.as_mut(), working) {

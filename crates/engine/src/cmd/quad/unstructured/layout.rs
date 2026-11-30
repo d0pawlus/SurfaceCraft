@@ -2,6 +2,7 @@
 use super::super::{CmdError, CmdResult, ObjRef, QuadInfo};
 use super::*;
 use crate::Session;
+use crate::messages as msg;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use surfacecraft_doc::{ObjectId, QuadObject};
@@ -75,12 +76,18 @@ const OUTLINE_SNAP_FRACTION: f64 = 0.4;
 
 /// The outline of the region under layout `q` (empty for a closed mesh).
 pub(super) fn outline_for(s: &Session, q: &QuadObject) -> CmdResult<Outline> {
-    let m =
-        s.doc.mesh(q.mesh).map(|m| m.mesh.clone()).ok_or_else(|| CmdError::Params(format!("no mesh {}", q.mesh)))?;
+    let m = s
+        .doc
+        .mesh(q.mesh)
+        .map(|m| m.mesh.clone())
+        .ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [q.mesh.to_string()]))?;
     let sub = match q.region {
         Some(r) => {
-            let tris =
-                s.doc.region(r).map(|r| r.triangles.to_vec()).ok_or_else(|| CmdError::Params("no region".into()))?;
+            let tris = s
+                .doc
+                .region(r)
+                .map(|r| r.triangles.to_vec())
+                .ok_or_else(|| CmdError::params(msg::common::NO_REGION_GIVEN, []))?;
             m.submesh(&tris)
         }
         None => (*m).clone(),
@@ -99,20 +106,27 @@ pub(super) fn split_conformed(layout: &QuadMesh, scan: &ScanSurface, outline: &O
 pub(in crate::cmd::quad) fn check_layout(q: &QuadObject) -> CmdResult<()> {
     let n = q.vertices.len();
     if q.normals.len() != n || q.faces.iter().flatten().any(|&i| i as usize >= n) {
-        return Err(CmdError::Failed("the layout is inconsistent (normals or face ids)".into()));
+        return Err(CmdError::failed(msg::quad::THE_LAYOUT_IS_INCONSISTENT_NORMALS_OR, []));
     }
     if q.vertices.iter().flatten().chain(q.normals.iter().flatten()).any(|v| !v.is_finite()) {
-        return Err(CmdError::Failed("the layout has non-finite coordinates".into()));
+        return Err(CmdError::failed(msg::quad::THE_LAYOUT_HAS_NON_FINITE_COORDINATES, []));
     }
     Ok(())
 }
 
 /// The scan points under layout `q`, their normals and the mean edge length of the scan there.
 pub(in crate::cmd::quad) fn scan_for(s: &Session, q: &QuadObject) -> CmdResult<(Vec<Point3>, Vec<Vec3>, f64)> {
-    let m =
-        s.doc.mesh(q.mesh).map(|m| m.mesh.clone()).ok_or_else(|| CmdError::Params(format!("no mesh {}", q.mesh)))?;
+    let m = s
+        .doc
+        .mesh(q.mesh)
+        .map(|m| m.mesh.clone())
+        .ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [q.mesh.to_string()]))?;
     let tris: Vec<u32> = match q.region {
-        Some(r) => s.doc.region(r).map(|r| r.triangles.to_vec()).ok_or_else(|| CmdError::Params("no region".into()))?,
+        Some(r) => s
+            .doc
+            .region(r)
+            .map(|r| r.triangles.to_vec())
+            .ok_or_else(|| CmdError::params(msg::common::NO_REGION_GIVEN, []))?,
         None => (0..m.triangle_count() as u32).collect(),
     };
     let normals = m.vertex_normals();
@@ -140,10 +154,10 @@ pub(in crate::cmd::quad) fn info_of(q: &QuadObject, snap_max: f64) -> QuadInfo {
 }
 
 pub(in crate::cmd::quad) fn split_unstructured(s: &mut Session, id: ObjectId, conform: bool) -> CmdResult<QuadInfo> {
-    let q = s.doc.quad(id).cloned().ok_or_else(|| CmdError::Params(format!("no quad layout {id}")))?;
+    let q = s.doc.quad(id).cloned().ok_or_else(|| CmdError::params(msg::quad::NO_QUAD_LAYOUT, [id.to_string()]))?;
     check_layout(&q)?;
     if q.faces.len() * 4 > MAX_LAYOUT_QUADS {
-        return Err(CmdError::Params(format!("the layout would exceed {MAX_LAYOUT_QUADS} quads")));
+        return Err(CmdError::params(msg::quad::THE_LAYOUT_WOULD_EXCEED_QUADS, [MAX_LAYOUT_QUADS.to_string()]));
     }
     let (pts, point_normals, spacing) = scan_for(s, &q)?;
     let scan = ScanSurface::oriented(&pts, &point_normals);
@@ -166,7 +180,7 @@ pub(in crate::cmd::quad) fn split_unstructured(s: &mut Session, id: ObjectId, co
         m.normals = split.normals.iter().map(|n| [n.x, n.y, n.z]).collect();
         m.faces = split.faces;
     }
-    let q = s.doc.quad(id).ok_or_else(|| CmdError::Params(format!("no quad layout {id}")))?;
+    let q = s.doc.quad(id).ok_or_else(|| CmdError::params(msg::quad::NO_QUAD_LAYOUT, [id.to_string()]))?;
     Ok(QuadInfo {
         repaired_patches: Some(flips.repaired),
         flipped_patches: Some(flips.failed),

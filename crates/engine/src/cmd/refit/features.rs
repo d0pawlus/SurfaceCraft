@@ -1,6 +1,7 @@
 //! The `body.refit_features` command: optimise the dimensions of a body's feature history against a scan.
 
 use super::*;
+use crate::messages as msg;
 use surfacecraft_fit::lm::BoundedResult;
 
 // ---------------------------------------------------------------------------------------------
@@ -278,7 +279,7 @@ fn select(all: Vec<Param>, wanted: Option<&[String]>) -> CmdResult<Vec<Param>> {
         return Ok(all.into_iter().filter(|p| p.default).collect());
     };
     if list.is_empty() {
-        return Err(CmdError::Params("`params` is empty: leave it out to refit every dimension".into()));
+        return Err(CmdError::params(msg::refit::PARAMS_IS_EMPTY_LEAVE_IT_OUT, []));
     }
     let mut picked: Vec<Param> = Vec::new();
     for w in list {
@@ -292,7 +293,10 @@ fn select(all: Vec<Param>, wanted: Option<&[String]>) -> CmdResult<Vec<Param>> {
         };
         if by_owner.is_empty() {
             let known: Vec<&str> = all.iter().take(24).map(|p| p.id.as_str()).collect();
-            return Err(CmdError::Params(format!("no parameter `{w}`; available: {}", known.join(", "))));
+            return Err(CmdError::params(
+                msg::refit::NO_PARAMETER_AVAILABLE,
+                [w.to_string(), known.join(", ").to_string()],
+            ));
         }
         for p in by_owner {
             if !picked.iter().any(|q| q.id == p.id) {
@@ -402,7 +406,7 @@ impl Evaluator {
         points: Vec<Point3>,
         max_distance: f64,
     ) -> CmdResult<Self> {
-        let b0 = s.doc.body(body).ok_or_else(|| CmdError::Params(format!("no body {body}")))?;
+        let b0 = s.doc.body(body).ok_or_else(|| CmdError::params(msg::common::NO_BODY, [body.to_string()]))?;
         let chord = (bbox_diagonal(&b0.brep) * 1e-4).clamp(0.002, 0.02);
         let sketches: Vec<(ObjectId, Sketch)> =
             sketch_ids.iter().filter_map(|id| s.doc.sketch(*id).map(|o| (*id, o.sketch.clone()))).collect();
@@ -469,9 +473,7 @@ fn history_scope(s: &Session, body: ObjectId) -> CmdResult<(Vec<ObjectId>, Vec<O
     let has_history =
         features.iter().any(|f| s.doc.feature(*f).is_some_and(|f| !matches!(f.op, FeatureOp::Base { .. })));
     if !has_history {
-        return Err(CmdError::Failed(
-            "this body has no feature history to refit; use body.refit_faces to move its faces".into(),
-        ));
+        return Err(CmdError::failed(msg::refit::THIS_BODY_HAS_NO_FEATURE_HISTORY, []));
     }
     Ok((features, sketch_ids))
 }
@@ -481,24 +483,20 @@ fn refit_params(s: &Session, features: &[ObjectId], fo: &FeatOpts, wanted: Optio
     let all = discover(&s.doc, features, fo.mc, fo.mca);
     let params = select(all, wanted)?;
     if params.is_empty() {
-        return Err(CmdError::Failed("the history has no numeric parameters to refit".into()));
+        return Err(CmdError::failed(msg::refit::THE_HISTORY_HAS_NO_NUMERIC_PARAMETERS, []));
     }
     if params.len() > 64 {
-        return Err(CmdError::Params(format!("{} parameters: name at most 64 in `params`", params.len())));
+        return Err(CmdError::params(msg::refit::PARAMETERS_NAME_AT_MOST_64_IN, [params.len().to_string()]));
     }
     Ok(params)
 }
 
 /// The RMS scan-to-body distance and the number of points inside `max_distance` at the start values `p0`.
 fn baseline_rms(ev: &mut Evaluator, p0: &[f64]) -> CmdResult<(f64, usize)> {
-    let d0 = ev
-        .distances(p0)
-        .ok_or_else(|| CmdError::Failed("the history does not replay into a body before the refit".into()))?;
+    let d0 = ev.distances(p0).ok_or_else(|| CmdError::failed(msg::refit::THE_HISTORY_DOES_NOT_REPLAY_INTO, []))?;
     let (rms_before, points_before) = rms(&d0);
     if points_before == 0 {
-        return Err(CmdError::Failed(
-            "no scan point lies within `max_distance` of the body: is the scan aligned to it?".into(),
-        ));
+        return Err(CmdError::failed(msg::refit::NO_SCAN_POINT_LIES_WITHIN_MAX, []));
     }
     Ok((rms_before, points_before))
 }
@@ -525,7 +523,7 @@ fn optimise(ev: &mut Evaluator, p0: &[f64], fo: &FeatOpts) -> CmdResult<BoundedR
         }
         None => out.fill(f64::NAN),
     })
-    .ok_or_else(|| CmdError::Failed("the optimiser could not start".into()))
+    .ok_or_else(|| CmdError::failed(msg::refit::THE_OPTIMISER_COULD_NOT_START, []))
 }
 
 /// The parameter values to keep and their RMS scan-to-body distance.
@@ -537,7 +535,8 @@ struct Fit {
 
 /// Measures the optimiser's values `found` and keeps them unless the start values `p0` are better.
 fn pick_better(ev: &mut Evaluator, found: &[f64], p0: &[f64], rms_before: f64, points_before: usize) -> CmdResult<Fit> {
-    let d1 = ev.distances(found).ok_or_else(|| CmdError::Failed("the refitted history does not replay".into()))?;
+    let d1 =
+        ev.distances(found).ok_or_else(|| CmdError::failed(msg::refit::THE_REFITTED_HISTORY_DOES_NOT_REPLAY, []))?;
     let (rms_after, points_after) = rms(&d1);
     // keep the better of the two (the start is always a candidate)
     if rms_after > rms_before {
@@ -622,7 +621,7 @@ fn apply_fit(s: &mut Session, ev: &Evaluator, values: &[f64]) -> CmdResult<usize
     let failed = crate::replay::replay(s);
     for fid in &ev.features {
         if let Some(e) = s.doc.feature(*fid).and_then(|f| f.error.clone()) {
-            return Err(CmdError::Failed(format!("the refitted history fails: {e}")));
+            return Err(CmdError::failed(msg::refit::THE_REFITTED_HISTORY_FAILS, [e.to_string()]));
         }
     }
     Ok(failed)

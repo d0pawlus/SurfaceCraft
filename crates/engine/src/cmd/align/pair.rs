@@ -3,6 +3,7 @@
 use super::{AlignOut, apply_to, out, target_mesh};
 use crate::Session;
 use crate::cmd::{CmdError, CmdResult, ObjRef};
+use crate::messages as msg;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use surfacecraft_align::pair::CoarseMethod;
@@ -182,13 +183,16 @@ fn pose_to_apply(r: &PairResult, choose: Option<usize>) -> CmdResult<(Shown, boo
         (PairVerdict::NoMatch, _) => Ok((Shown::best(r), false)),
         (PairVerdict::Unique, None | Some(0)) => Ok((Shown::best(r), true)),
         (PairVerdict::Unique, Some(_)) => {
-            Err(CmdError::Params("`choose` picks among alternatives, and this verdict is unique (use 0)".into()))
+            Err(CmdError::params(msg::align::CHOOSE_PICKS_AMONG_ALTERNATIVES_AND_THIS, []))
         }
         (PairVerdict::Ambiguous, None) => Ok((Shown::best(r), false)),
         (PairVerdict::Ambiguous, Some(0)) => Ok((Shown::best(r), true)),
         (PairVerdict::Ambiguous, Some(k)) => {
             r.alternatives.get(k - 1).map(|a| (Shown::alternative(a), true)).ok_or_else(|| {
-                CmdError::Params(format!("`choose` is {k} but there are {} alternatives", r.alternatives.len()))
+                CmdError::params(
+                    msg::align::CHOOSE_IS_BUT_THERE_ARE_ALTERNATIVES,
+                    [k.to_string(), r.alternatives.len().to_string()],
+                )
             })
         }
     }
@@ -196,10 +200,14 @@ fn pose_to_apply(r: &PairResult, choose: Option<usize>) -> CmdResult<(Shown, boo
 
 pub(super) fn pair(s: &mut Session, i: PairIn) -> CmdResult<PairOut> {
     if i.choose.is_some() && !i.apply {
-        return Err(CmdError::Params("`choose` names the pose to apply: give `apply` too".into()));
+        return Err(CmdError::params(msg::align::CHOOSE_NAMES_THE_POSE_TO_APPLY, []));
     }
     let id = i.object.resolve(s, ObjectKind::Mesh)?;
-    let moving = s.doc.mesh(id).map(|m| m.mesh.clone()).ok_or_else(|| CmdError::Params(format!("no mesh {id}")))?;
+    let moving = s
+        .doc
+        .mesh(id)
+        .map(|m| m.mesh.clone())
+        .ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [id.to_string()]))?;
     let fixed = target_mesh(s, &i.target)?;
     let r = match pair_coarse(
         &moving,

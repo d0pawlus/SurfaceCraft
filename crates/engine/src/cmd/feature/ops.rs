@@ -1,6 +1,7 @@
 //! Creating and changing features: extrude, revolve, blends, shell, pattern, boolean, edit and suppress.
 
 use super::*;
+use crate::messages as msg;
 
 /// Extrude parameters.
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
@@ -28,7 +29,7 @@ pub(super) fn extrude(s: &mut Session, i: ExtrudeIn) -> CmdResult<FeatureOut> {
     let sketch = i.sketch.resolve(s, ObjectKind::Sketch)?;
     let target = i.target.as_ref().map(|t| resolve_body(s, t)).transpose()?;
     if i.mode != Mode::New && target.is_none() {
-        return Err(CmdError::Params("add/cut needs `target`".into()));
+        return Err(CmdError::params(msg::feature::ADD_CUT_NEEDS_TARGET, []));
     }
     let mut x = ExprSet::new(&s.doc.params);
     let (distance, draft_deg) = (x.num("distance", &i.distance)?, x.num("draft_deg", &i.draft_deg)?);
@@ -64,7 +65,7 @@ pub(super) fn revolve(s: &mut Session, i: RevolveIn) -> CmdResult<FeatureOut> {
     let sketch = i.sketch.resolve(s, ObjectKind::Sketch)?;
     let target = i.target.as_ref().map(|t| resolve_body(s, t)).transpose()?;
     if i.mode != Mode::New && target.is_none() {
-        return Err(CmdError::Params("add/cut needs `target`".into()));
+        return Err(CmdError::params(msg::feature::ADD_CUT_NEEDS_TARGET, []));
     }
     let mut x = ExprSet::new(&s.doc.params);
     let op = FeatureOp::Revolve {
@@ -180,7 +181,7 @@ pub(super) fn boolean(s: &mut Session, i: BooleanIn) -> CmdResult<FeatureOut> {
     let target = resolve_body(s, &i.body)?;
     let tool = resolve_body(s, &i.tool)?;
     if target == tool {
-        return Err(CmdError::Params("a body cannot be combined with itself".into()));
+        return Err(CmdError::params(msg::feature::A_BODY_CANNOT_BE_COMBINED_WITH, []));
     }
     push(s, "boolean", (FeatureOp::Boolean { target, tool, op: i.op }, BTreeMap::new()), Some(target), None)
 }
@@ -197,12 +198,12 @@ pub struct EditIn {
 
 pub(super) fn edit(s: &mut Session, i: EditIn) -> CmdResult<FeatureOut> {
     let id = i.feature.resolve(s, ObjectKind::Feature)?;
-    let f = s.doc.feature(id).ok_or_else(|| CmdError::Params(format!("no feature {id}")))?;
+    let f = s.doc.feature(id).ok_or_else(|| CmdError::params(msg::feature::NO_FEATURE, [id.to_string()]))?;
     if matches!(f.op, FeatureOp::Base { .. }) {
-        return Err(CmdError::Params("a base feature has no parameters".into()));
+        return Err(CmdError::params(msg::feature::A_BASE_FEATURE_HAS_NO_PARAMETERS, []));
     }
     let Some(set) = i.set.as_object() else {
-        return Err(CmdError::Params("`set` is an object of fields".into()));
+        return Err(CmdError::params(msg::feature::SET_IS_AN_OBJECT_OF_FIELDS, []));
     };
     let (op, exprs, cleared) = exprs::edited(f, set, &s.doc.params)?;
     if let Some(f) = s.doc.feature_mut(id) {
@@ -211,7 +212,7 @@ pub(super) fn edit(s: &mut Session, i: EditIn) -> CmdResult<FeatureOut> {
     }
     let failed = crate::replay::replay(s);
     if let Some(e) = s.doc.feature(id).and_then(|f| f.error.clone()) {
-        return Err(CmdError::Failed(format!("the edited feature fails: {e}")));
+        return Err(CmdError::failed(msg::feature::THE_EDITED_FEATURE_FAILS, [e.to_string()]));
     }
     let expressions_cleared =
         cleared.into_iter().map(|(field, expression)| ClearedExpr { field, expression }).collect();

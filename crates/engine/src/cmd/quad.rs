@@ -13,6 +13,7 @@
 //! the layout until the deviation is within tolerance. A closed layout becomes one watertight
 //! shell, i.e. a solid.
 use super::{CmdError, CmdResult, CommandSpec, ObjRef};
+use crate::messages as msg;
 mod unstructured;
 use crate::{Session, command};
 use schemars::JsonSchema;
@@ -79,11 +80,17 @@ pub struct QuadInfo {
 }
 
 fn points_of(s: &Session, mesh: ObjectId, region: Option<ObjectId>) -> CmdResult<(Arc<Mesh>, Vec<Point3>, Vec<Vec3>)> {
-    let m = s.doc.mesh(mesh).map(|m| m.mesh.clone()).ok_or_else(|| CmdError::Params(format!("no mesh {mesh}")))?;
+    let m = s
+        .doc
+        .mesh(mesh)
+        .map(|m| m.mesh.clone())
+        .ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [mesh.to_string()]))?;
     let tris: Vec<u32> = match region {
-        Some(r) => {
-            s.doc.region(r).map(|r| r.triangles.to_vec()).ok_or_else(|| CmdError::Params(format!("no region {r}")))?
-        }
+        Some(r) => s
+            .doc
+            .region(r)
+            .map(|r| r.triangles.to_vec())
+            .ok_or_else(|| CmdError::params(msg::common::NO_REGION_ID, [r.to_string()]))?,
         None => (0..m.triangle_count() as u32).collect(),
     };
     let normals = m.vertex_normals();
@@ -95,16 +102,16 @@ fn field_of(s: &Session, q: &QuadObject) -> CmdResult<HeightField> {
     let (_, p, _) = points_of(s, q.mesh, q.region)?;
     let [o, u, v, n] = q.frame;
     HeightField::in_frame(&p, Point3::from(o), Vec3::from(u), Vec3::from(v), Vec3::from(n))
-        .ok_or_else(|| CmdError::Failed("the region no longer covers the layout".into()))
+        .ok_or_else(|| CmdError::failed(msg::quad::THE_REGION_NO_LONGER_COVERS_THE, []))
 }
 
 /// Recomputes the cage vertices on the scan (height field) for the current `nu × nv`.
 fn rebuild(s: &mut Session, id: ObjectId) -> CmdResult<QuadInfo> {
-    let q = s.doc.quad(id).cloned().ok_or_else(|| CmdError::Params(format!("no quad layout {id}")))?;
+    let q = s.doc.quad(id).cloned().ok_or_else(|| CmdError::params(msg::quad::NO_QUAD_LAYOUT, [id.to_string()]))?;
     let field = field_of(s, &q)?;
     let g = field
         .grid(q.domain, q.nu + 1, q.nv + 1)
-        .ok_or_else(|| CmdError::Failed("the height field could not be evaluated".into()))?;
+        .ok_or_else(|| CmdError::failed(msg::quad::THE_HEIGHT_FIELD_COULD_NOT_BE, []))?;
     let verts: Vec<[f64; 3]> = g.into_iter().flatten().collect();
     if let Some(m) = s.doc.quad_mut(id) {
         m.vertices = verts;
@@ -114,8 +121,9 @@ fn rebuild(s: &mut Session, id: ObjectId) -> CmdResult<QuadInfo> {
 
 /// Projects every cage vertex onto the scan surface.
 fn snap(s: &mut Session, id: ObjectId) -> CmdResult<QuadInfo> {
-    let q = s.doc.quad(id).cloned().ok_or_else(|| CmdError::Params(format!("no quad layout {id}")))?;
-    let m = s.doc.mesh(q.mesh).map(|m| m.mesh.clone()).ok_or_else(|| CmdError::Params("no mesh".into()))?;
+    let q = s.doc.quad(id).cloned().ok_or_else(|| CmdError::params(msg::quad::NO_QUAD_LAYOUT, [id.to_string()]))?;
+    let m =
+        s.doc.mesh(q.mesh).map(|m| m.mesh.clone()).ok_or_else(|| CmdError::params(msg::common::NO_MESH_GIVEN, []))?;
     let bvh = Bvh::build(&m);
     let mut max: f64 = 0.0;
     let verts: Vec<[f64; 3]> = q
@@ -135,7 +143,7 @@ fn snap(s: &mut Session, id: ObjectId) -> CmdResult<QuadInfo> {
     if let Some(mq) = s.doc.quad_mut(id) {
         mq.vertices = verts;
     }
-    let q = s.doc.quad(id).ok_or_else(|| CmdError::Params(format!("no quad layout {id}")))?;
+    let q = s.doc.quad(id).ok_or_else(|| CmdError::params(msg::quad::NO_QUAD_LAYOUT, [id.to_string()]))?;
     Ok(QuadInfo {
         id,
         nu: q.nu,
@@ -176,19 +184,20 @@ fn create(s: &mut Session, i: CreateIn) -> CmdResult<QuadInfo> {
     let (mesh, region) = match (&i.region, &i.mesh) {
         (Some(r), None) => {
             let rid = r.resolve(s, ObjectKind::Region)?;
-            (s.doc.region(rid).map(|r| r.mesh).ok_or_else(|| CmdError::Params("no region".into()))?, Some(rid))
+            (
+                s.doc.region(rid).map(|r| r.mesh).ok_or_else(|| CmdError::params(msg::common::NO_REGION_GIVEN, []))?,
+                Some(rid),
+            )
         }
         (None, Some(m)) => (m.resolve(s, ObjectKind::Mesh)?, None),
-        _ => return Err(CmdError::Params("give `region` or `mesh`".into())),
+        _ => return Err(CmdError::params(msg::common::GIVE_REGION_OR_MESH, [])),
     };
     let target = i.target_quads.unwrap_or(64);
     if !(1..=MAX_QUADS * MAX_QUADS).contains(&target) {
-        return Err(CmdError::Params(format!("target_quads must be 1..={}", MAX_QUADS * MAX_QUADS)));
+        return Err(CmdError::params(msg::quad::TARGET_QUADS_MUST_BE_1, [(MAX_QUADS * MAX_QUADS).to_string()]));
     }
     let (_, p, n) = points_of(s, mesh, region)?;
-    let field = HeightField::new(&p, &n).ok_or_else(|| {
-        CmdError::Failed("the region is not one patch over a plane (it folds or is degenerate); split it".into())
-    })?;
+    let field = HeightField::new(&p, &n).ok_or_else(|| CmdError::failed(msg::quad::THE_REGION_IS_NOT_ONE_PATCH, []))?;
     let [[u0, u1], [v0, v1]] = field.domain;
     let aspect = ((u1 - u0) / (v1 - v0)).clamp(1e-3, 1e3);
     let nv = ((target as f64 / aspect).sqrt().round() as usize).clamp(1, MAX_QUADS);
@@ -218,9 +227,9 @@ fn split(s: &mut Session, i: QuadIn) -> CmdResult<QuadInfo> {
     if s.doc.quad(id).is_some_and(QuadObject::is_unstructured) {
         return split_unstructured(s, id, i.conform_boundary.unwrap_or(false));
     }
-    let q = s.doc.quad_mut(id).ok_or_else(|| CmdError::Params(format!("no quad layout {id}")))?;
+    let q = s.doc.quad_mut(id).ok_or_else(|| CmdError::params(msg::quad::NO_QUAD_LAYOUT, [id.to_string()]))?;
     if q.nu * 2 > MAX_QUADS || q.nv * 2 > MAX_QUADS {
-        return Err(CmdError::Params(format!("the layout would exceed {MAX_QUADS} quads per direction")));
+        return Err(CmdError::params(msg::quad::THE_LAYOUT_WOULD_EXCEED_QUADS_PER, [MAX_QUADS.to_string()]));
     }
     q.nu *= 2;
     q.nv *= 2;
@@ -232,13 +241,11 @@ fn split(s: &mut Session, i: QuadIn) -> CmdResult<QuadInfo> {
 fn merge(s: &mut Session, i: QuadIn) -> CmdResult<QuadInfo> {
     let id = i.object.resolve(s, ObjectKind::Quad)?;
     if s.doc.quad(id).is_some_and(QuadObject::is_unstructured) {
-        return Err(CmdError::Params(
-            "an unstructured layout cannot be merged; run quad.retopo with fewer quads".into(),
-        ));
+        return Err(CmdError::params(msg::quad::AN_UNSTRUCTURED_LAYOUT_CANNOT_BE_MERGED, []));
     }
-    let q = s.doc.quad_mut(id).ok_or_else(|| CmdError::Params(format!("no quad layout {id}")))?;
+    let q = s.doc.quad_mut(id).ok_or_else(|| CmdError::params(msg::quad::NO_QUAD_LAYOUT, [id.to_string()]))?;
     if q.nu < 2 || q.nv < 2 || q.nu % 2 != 0 || q.nv % 2 != 0 {
-        return Err(CmdError::Params("merging 2 × 2 quads needs an even number of quads ≥ 2 each way".into()));
+        return Err(CmdError::params(msg::quad::MERGING_2_2_QUADS_NEEDS_AN, []));
     }
     q.nu /= 2;
     q.nv /= 2;
@@ -298,13 +305,11 @@ pub struct CreaseIn {
 fn crease(s: &mut Session, i: CreaseIn) -> CmdResult<QuadInfo> {
     let id = i.object.resolve(s, ObjectKind::Quad)?;
     if s.doc.quad(id).is_some_and(QuadObject::is_unstructured) {
-        return Err(CmdError::Params(
-            "creases are lines of a structured layout; use surface.from_curves for sharp edges".into(),
-        ));
+        return Err(CmdError::params(msg::quad::CREASES_ARE_LINES_OF_A_STRUCTURED, []));
     }
-    let q = s.doc.quad_mut(id).ok_or_else(|| CmdError::Params(format!("no quad layout {id}")))?;
+    let q = s.doc.quad_mut(id).ok_or_else(|| CmdError::params(msg::quad::NO_QUAD_LAYOUT, [id.to_string()]))?;
     if i.u_lines.iter().any(|&c| c == 0 || c >= q.nu) || i.v_lines.iter().any(|&c| c == 0 || c >= q.nv) {
-        return Err(CmdError::Params(format!("crease lines must be interior: u in 1..{}, v in 1..{}", q.nu, q.nv)));
+        return Err(CmdError::params(msg::quad::CREASE_LINES_MUST_BE_INTERIOR_U, [q.nu.to_string(), q.nv.to_string()]));
     }
     for (list, add) in [(&mut q.crease_u, &i.u_lines), (&mut q.crease_v, &i.v_lines)] {
         if i.remove {
@@ -315,7 +320,7 @@ fn crease(s: &mut Session, i: CreaseIn) -> CmdResult<QuadInfo> {
         list.sort_unstable();
         list.dedup();
     }
-    let q = s.doc.quad(id).ok_or_else(|| CmdError::Params(format!("no quad layout {id}")))?;
+    let q = s.doc.quad(id).ok_or_else(|| CmdError::params(msg::quad::NO_QUAD_LAYOUT, [id.to_string()]))?;
     Ok(QuadInfo {
         id,
         nu: q.nu,
@@ -434,10 +439,10 @@ fn spans(n: usize, creases: &[usize]) -> Vec<(usize, usize)> {
 
 fn auto(s: &mut Session, i: AutoIn) -> CmdResult<AutoOut> {
     let id = i.object.resolve(s, ObjectKind::Quad)?;
-    let q = s.doc.quad(id).cloned().ok_or_else(|| CmdError::Params(format!("no quad layout {id}")))?;
+    let q = s.doc.quad(id).cloned().ok_or_else(|| CmdError::params(msg::quad::NO_QUAD_LAYOUT, [id.to_string()]))?;
     let tol = i.tolerance.unwrap_or(0.2);
     if !(tol.is_finite() && tol > 0.0) {
-        return Err(CmdError::Params("tolerance must be positive".into()));
+        return Err(CmdError::params(msg::common::TOLERANCE_MUST_BE_POSITIVE, []));
     }
     if q.is_unstructured() {
         return auto_unstructured(s, &q, tol, &i);
@@ -459,7 +464,7 @@ fn auto(s: &mut Session, i: AutoIn) -> CmdResult<AutoOut> {
             let d = [[u0 + du * ia as f64, u0 + du * ib as f64], [v0 + dv * ja as f64, v0 + dv * jb as f64]];
             let g = field
                 .grid(d, bu * SAMPLES_PER_QUAD + 1, bv * SAMPLES_PER_QUAD + 1)
-                .ok_or_else(|| CmdError::Failed("the height field could not be evaluated".into()))?;
+                .ok_or_else(|| CmdError::failed(msg::quad::THE_HEIGHT_FIELD_COULD_NOT_BE, []))?;
             let srf = fit_grid(&g, bu + degree, bv + degree, degree)?;
             let patches = decompose(&srf)?;
             let sheet = sheet_from_patches(&patches)?;

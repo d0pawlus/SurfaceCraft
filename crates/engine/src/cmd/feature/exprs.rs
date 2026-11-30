@@ -1,6 +1,7 @@
 //! `feature.edit` with expressions: `{"set": {"distance": {"expr": "d * 2"}}}`.
 use super::super::param::num::expr_object;
 use super::super::{CmdError, CmdResult};
+use crate::messages as msg;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -68,10 +69,10 @@ pub(super) fn edited(
 ) -> CmdResult<(FeatureOp, BTreeMap<String, String>, Vec<(String, String)>)> {
     let mut v = serde_json::to_value(&f.op).map_err(|e| CmdError::Failed(e.to_string()))?;
     let mut exprs = f.exprs.clone();
-    let obj = v.as_object_mut().ok_or_else(|| CmdError::Failed("the operation is not an object".into()))?;
+    let obj = v.as_object_mut().ok_or_else(|| CmdError::failed(msg::feature::THE_OPERATION_IS_NOT_AN_OBJECT, []))?;
     for (k, val) in set {
         if k == "kind" || !obj.contains_key(k) {
-            return Err(CmdError::Params(format!("`{k}` is not a parameter of this feature")));
+            return Err(CmdError::params(msg::feature::IS_NOT_A_PARAMETER_OF_THIS, [k.to_string()]));
         }
         exprs.retain(|path, _| !belongs_to(path, k));
         let plain = extract(k, val, &mut exprs, &(&f.exprs, params))?;

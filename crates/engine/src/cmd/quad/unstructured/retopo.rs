@@ -2,6 +2,7 @@
 use super::super::{CmdError, CmdResult, ObjRef};
 use super::field::*;
 use crate::Session;
+use crate::messages as msg;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use surfacecraft_doc::{ObjectId, ObjectKind};
@@ -92,25 +93,26 @@ fn retopo_source(s: &Session, i: &RetopoIn) -> CmdResult<(ObjectId, Option<Objec
     match (&i.region, &i.mesh) {
         (Some(r), None) => {
             let rid = r.resolve(s, ObjectKind::Region)?;
-            let mesh = s.doc.region(rid).map(|r| r.mesh).ok_or_else(|| CmdError::Params("no region".into()))?;
+            let mesh =
+                s.doc.region(rid).map(|r| r.mesh).ok_or_else(|| CmdError::params(msg::common::NO_REGION_GIVEN, []))?;
             Ok((mesh, Some(rid)))
         }
         (None, Some(m)) => Ok((m.resolve(s, ObjectKind::Mesh)?, None)),
-        _ => Err(CmdError::Params("give `region` or `mesh`".into())),
+        _ => Err(CmdError::params(msg::common::GIVE_REGION_OR_MESH, [])),
     }
 }
 
 /// A sweep count of the input: default 40, at most 500.
 fn sweeps_in(v: Option<usize>, what: &str) -> CmdResult<usize> {
     let v = v.unwrap_or(40);
-    if (1..=500).contains(&v) { Ok(v) } else { Err(CmdError::Params(format!("{what} must be 1..=500"))) }
+    if (1..=500).contains(&v) { Ok(v) } else { Err(CmdError::params(msg::quad::MUST_BE_1_500, [what.to_string()])) }
 }
 
 /// The retopology options of the input, with the defaults and limits of `quad.retopo`.
 fn retopo_options(i: &RetopoIn) -> CmdResult<RetopoOptions> {
     let target = i.target_quads.unwrap_or(100);
     if !(8..=20_000).contains(&target) {
-        return Err(CmdError::Params("target_quads must be 8..=20000".into()));
+        return Err(CmdError::params(msg::quad::TARGET_QUADS_MUST_BE_8_20000, []));
     }
     Ok(RetopoOptions {
         target_faces: target,
@@ -124,18 +126,26 @@ fn retopo_options(i: &RetopoIn) -> CmdResult<RetopoOptions> {
 /// The triangles that `quad.retopo` covers: the region's, or every triangle of `m`.
 fn retopo_triangles(s: &Session, m: &Mesh, region: Option<ObjectId>) -> CmdResult<Vec<u32>> {
     let tris: Vec<u32> = match region {
-        Some(r) => s.doc.region(r).map(|r| r.triangles.to_vec()).ok_or_else(|| CmdError::Params("no region".into()))?,
+        Some(r) => s
+            .doc
+            .region(r)
+            .map(|r| r.triangles.to_vec())
+            .ok_or_else(|| CmdError::params(msg::common::NO_REGION_GIVEN, []))?,
         None => (0..m.triangle_count() as u32).collect(),
     };
     if tris.len() < 20 {
-        return Err(CmdError::Params("too few triangles to retopologise (need 20)".into()));
+        return Err(CmdError::params(msg::quad::TOO_FEW_TRIANGLES_TO_RETOPOLOGISE_NEED, []));
     }
     Ok(tris)
 }
 pub(in crate::cmd::quad) fn retopo_cmd(s: &mut Session, i: RetopoIn) -> CmdResult<RetopoOut> {
     let (mesh, region) = retopo_source(s, &i)?;
     let opts = retopo_options(&i)?;
-    let m = s.doc.mesh(mesh).map(|m| m.mesh.clone()).ok_or_else(|| CmdError::Params(format!("no mesh {mesh}")))?;
+    let m = s
+        .doc
+        .mesh(mesh)
+        .map(|m| m.mesh.clone())
+        .ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [mesh.to_string()]))?;
     let tris = retopo_triangles(s, &m, region)?;
     let sub = m.submesh(&tris);
     let scan = LayoutScan::of_region(&m, &tris);

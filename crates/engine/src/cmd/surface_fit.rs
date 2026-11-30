@@ -15,6 +15,7 @@ use super::surface_report::{
 };
 use super::{CmdError, CmdResult, ObjRef};
 use crate::Session;
+use crate::messages as msg;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -342,7 +343,8 @@ fn resolve_input(s: &Session, i: &FitIn) -> CmdResult<Input> {
     let (mesh_id, tris, region) = match (&i.region, &i.mesh) {
         (Some(r), None) => {
             let rid = r.resolve(s, ObjectKind::Region)?;
-            let reg = s.doc.region(rid).ok_or_else(|| CmdError::Params(format!("no region {rid}")))?;
+            let reg =
+                s.doc.region(rid).ok_or_else(|| CmdError::params(msg::common::NO_REGION_ID, [rid.to_string()]))?;
             (reg.mesh, reg.triangles.to_vec(), Some(rid))
         }
         (None, Some(m)) => {
@@ -350,12 +352,15 @@ fn resolve_input(s: &Session, i: &FitIn) -> CmdResult<Input> {
             let all = s.doc.mesh(mid).map_or(0, |m| m.mesh.triangle_count()) as u32;
             (mid, i.triangles.clone().unwrap_or_else(|| (0..all).collect()), None)
         }
-        _ => return Err(CmdError::Params("give `region`, or `mesh` (and optionally `triangles`)".into())),
+        _ => return Err(CmdError::params(msg::surface::GIVE_REGION_OR_MESH_AND_OPTIONALLY, [])),
     };
-    let mesh =
-        s.doc.mesh(mesh_id).map(|m| (*m.mesh).clone()).ok_or_else(|| CmdError::Params(format!("no mesh {mesh_id}")))?;
+    let mesh = s
+        .doc
+        .mesh(mesh_id)
+        .map(|m| (*m.mesh).clone())
+        .ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [mesh_id.to_string()]))?;
     if let Some(t) = tris.iter().find(|&&t| t as usize >= mesh.triangle_count()) {
-        return Err(CmdError::Params(format!("triangle {t} out of range")));
+        return Err(CmdError::params(msg::common::TRIANGLE_OUT_OF_RANGE, [t.to_string()]));
     }
     Ok(Input { mesh, tris, region })
 }
@@ -367,23 +372,23 @@ fn in_range(v: f64, (lo, hi): (f64, f64)) -> bool {
 fn settings(i: &FitIn) -> CmdResult<Settings> {
     let degree = i.degree.unwrap_or(3);
     if !(1..=5).contains(&degree) {
-        return Err(CmdError::Params("degree must be 1..=5".into()));
+        return Err(CmdError::params(msg::surface::DEGREE_MUST_BE_1_5, []));
     }
     let tol = i.tolerance.unwrap_or(0.2);
     if !(tol.is_finite() && tol > 0.0) {
-        return Err(CmdError::Params("tolerance must be positive".into()));
+        return Err(CmdError::params(msg::common::TOLERANCE_MUST_BE_POSITIVE, []));
     }
     let outline_tol = i.outline_tolerance.unwrap_or(DEFAULT_OUTLINE_TOLERANCE);
     if !in_range(outline_tol, OUTLINE_TOLERANCE_RANGE) {
-        return Err(CmdError::Params("outline_tolerance must be between 0.001 and 10 mm".into()));
+        return Err(CmdError::params(msg::surface::OUTLINE_TOLERANCE_MUST_BE_BETWEEN_0, []));
     }
     let angle = i.max_piece_angle.unwrap_or(DEFAULT_PIECE_ANGLE);
     if !in_range(angle, PIECE_ANGLE_RANGE) {
-        return Err(CmdError::Params("max_piece_angle must be between 10 and 80 degrees".into()));
+        return Err(CmdError::params(msg::surface::MAX_PIECE_ANGLE_MUST_BE_BETWEEN, []));
     }
     let max_pieces = i.max_pieces.unwrap_or(DEFAULT_MAX_PIECES);
     if !(1..=MAX_PIECES_LIMIT).contains(&max_pieces) {
-        return Err(CmdError::Params(format!("max_pieces must be 1..={MAX_PIECES_LIMIT}")));
+        return Err(CmdError::params(msg::surface::MAX_PIECES_MUST_BE_1, [MAX_PIECES_LIMIT.to_string()]));
     }
     let split = i.split.unwrap_or(false);
     Ok(Settings { degree, tol, control: i.control, outline_tol, split, angle, max_pieces })
@@ -391,13 +396,9 @@ fn settings(i: &FitIn) -> CmdResult<Settings> {
 
 fn refusal(skipped: &[String], split: bool) -> CmdError {
     if split {
-        return CmdError::Failed(format!("no piece of the region could be fitted: {}", skipped.join("; ")));
+        return CmdError::failed(msg::surface::NO_PIECE_OF_THE_REGION_COULD, [skipped.join("; ").to_string()]);
     }
-    CmdError::Failed(
-        "the region is not a single patch over its plane (it folds or is degenerate); split it, or set `split` to \
-         fit it as several height-field pieces"
-            .into(),
-    )
+    CmdError::failed(msg::surface::REGION_NOT_SINGLE_PATCH_OVER_PLANE, [])
 }
 
 /// The tessellations of the sheets and the deviation of the points of each piece from all of
@@ -519,9 +520,7 @@ pub(super) fn fit_cmd(s: &mut Session, i: FitIn) -> CmdResult<FitOut> {
     )?;
     let cx = Ctx { mesh: &input.mesh, normals: &normals, st: &st, mask: &mask };
     if mask.points(&input.mesh, &normals, &input.tris).0.len() < MIN_POINTS {
-        return Err(CmdError::Params(format!(
-            "too few points for a surface (need {MIN_POINTS}), after the exclusions"
-        )));
+        return Err(CmdError::params(msg::surface::TOO_FEW_POINTS_FOR_A_SURFACE, [MIN_POINTS.to_string()]));
     }
     let mut out = Outcome::default();
     fit_chart(&cx, &input.tris, st.angle, 0, st.max_pieces, &mut out)?;

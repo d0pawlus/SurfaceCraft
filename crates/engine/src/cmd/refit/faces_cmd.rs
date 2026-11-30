@@ -2,6 +2,7 @@
 
 use super::faces::*;
 use super::*;
+use crate::messages as msg;
 
 /// Shapes of the faces of a body: the analytic shape, or why the face is refused.
 type Shapes = [Result<FaceShape, String>];
@@ -23,7 +24,7 @@ fn face_opts(i: &RefitFacesIn) -> CmdResult<FaceOpts> {
     let max_distance = positive(i.max_distance, mc, "max_distance")?;
     let max_angle = positive(i.max_angle, 60.0, "max_angle")?;
     if max_angle >= 180.0 {
-        return Err(CmdError::Params("max_angle must be below 180 degrees".into()));
+        return Err(CmdError::params(msg::refit::MAX_ANGLE_MUST_BE_BELOW_180, []));
     }
     let min_move = positive(i.min_move, 0.002, "min_move")?;
     Ok(FaceOpts {
@@ -40,20 +41,22 @@ fn face_opts(i: &RefitFacesIn) -> CmdResult<FaceOpts> {
 /// Refuses a body that is made by a feature history.
 fn ensure_no_history(s: &Session, body: ObjectId) -> CmdResult<()> {
     if s.doc.features.iter().any(|f| f.body == body) {
-        return Err(CmdError::Failed(
-            "this body is made by a feature history (a replay would undo the edit): use body.refit_features".into(),
-        ));
+        return Err(CmdError::failed(msg::refit::THIS_BODY_IS_MADE_BY_A, []));
     }
     Ok(())
 }
 
 /// The geometry of `body`, refused unless it is a single closed shell.
 fn single_shell_brep(s: &Session, body: ObjectId) -> CmdResult<Arc<Brep>> {
-    let brep = s.doc.body(body).map(|b| b.brep.clone()).ok_or_else(|| CmdError::Params(format!("no body {body}")))?;
+    let brep = s
+        .doc
+        .body(body)
+        .map(|b| b.brep.clone())
+        .ok_or_else(|| CmdError::params(msg::common::NO_BODY, [body.to_string()]))?;
     let closed_shells =
         brep.shells.iter().filter(|sh| matches!(sh, surfacecraft_kernel::record::brep::Shell::Faces { .. })).count();
     if closed_shells != 1 {
-        return Err(CmdError::Failed("only a body of one shell is refitted (not several solids or cavities)".into()));
+        return Err(CmdError::failed(msg::refit::ONLY_A_BODY_OF_ONE_SHELL, []));
     }
     Ok(brep)
 }
@@ -69,15 +72,18 @@ fn face_stiffness(
     let mut explicit = vec![false; nf];
     for fs in listed {
         let Some(slot) = stiff.get_mut(fs.face) else {
-            return Err(CmdError::Params(format!("face {} does not exist ({nf} faces)", fs.face)));
+            return Err(CmdError::params(msg::refit::FACE_DOES_NOT_EXIST_FACES, [fs.face.to_string(), nf.to_string()]));
         };
         if explicit.get(fs.face).copied().unwrap_or(false) {
-            return Err(CmdError::Params(format!("face {} is listed twice", fs.face)));
+            return Err(CmdError::params(msg::refit::FACE_IS_LISTED_TWICE, [fs.face.to_string()]));
         }
         if let Some(Err(reason)) = shapes.get(fs.face)
             && fs.stiffness != Stiffness::Fixed
         {
-            return Err(CmdError::Params(format!("face {} cannot be refitted: {reason}", fs.face)));
+            return Err(CmdError::params(
+                msg::refit::FACE_CANNOT_BE_REFITTED,
+                [fs.face.to_string(), reason.to_string()],
+            ));
         }
         *slot = fs.stiffness;
         if let Some(e) = explicit.get_mut(fs.face) {
@@ -92,7 +98,7 @@ fn face_bvhs(brep: &Brep, nf: usize) -> CmdResult<Vec<Option<Bvh>>> {
     let chord = (bbox_diagonal(brep) * 2e-4).clamp(0.005, 0.05);
     let topo = surfacecraft_kernel::tess::tessellate_topo(brep, Some(chord))?;
     if topo.tri_face.is_empty() || topo.mesh.triangle_count() == 0 {
-        return Err(CmdError::Failed("the body could not be meshed to associate the scan to its faces".into()));
+        return Err(CmdError::failed(msg::refit::THE_BODY_COULD_NOT_BE_MESHED, []));
     }
     let mut tris: Vec<Vec<u32>> = vec![Vec::new(); nf];
     for (t, f) in topo.tri_face.iter().enumerate() {
@@ -383,7 +389,7 @@ fn rebuild(brep: &Brep, moves: &[FaceMove], nf: usize) -> CmdResult<Rebuilt> {
     let (nb, outcomes) = offset_face_groups(brep, moves)?;
     if outcomes.iter().all(|o| !o.applied) {
         let why = outcomes.iter().filter_map(|o| o.message.clone()).next().unwrap_or_default();
-        return Err(CmdError::Failed(format!("the kernel could not move any face: {why}")));
+        return Err(CmdError::failed(msg::refit::THE_KERNEL_COULD_NOT_MOVE_ANY, [why.to_string()]));
     }
     for (m, o) in moves.iter().zip(&outcomes) {
         for &f in &m.faces {
@@ -403,7 +409,7 @@ fn rebuild(brep: &Brep, moves: &[FaceMove], nf: usize) -> CmdResult<Rebuilt> {
 fn check_volume(new_brep: &Brep) -> CmdResult<()> {
     let volume = surfacecraft_kernel::solid::volume(new_brep).map_err(|e| CmdError::Failed(e.to_string()))?;
     if !(volume.is_finite() && volume > 0.0) {
-        return Err(CmdError::Failed("the rebuilt body has no volume".into()));
+        return Err(CmdError::failed(msg::refit::THE_REBUILT_BODY_HAS_NO_VOLUME, []));
     }
     Ok(())
 }

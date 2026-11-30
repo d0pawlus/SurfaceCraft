@@ -2,6 +2,7 @@
 
 use super::shapes::*;
 use super::*;
+use crate::messages as msg;
 
 /// Suggestion parameters.
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
@@ -34,20 +35,28 @@ pub struct SuggestOut {
 pub(super) fn suggest_fillet(s: &mut Session, i: SuggestIn) -> CmdResult<SuggestOut> {
     let body = resolve_body(s, &i.body)?;
     let mesh = i.mesh.resolve(s, ObjectKind::Mesh)?;
-    let b = s.doc.body(body).ok_or_else(|| CmdError::Params(format!("no body {body}")))?;
-    let e = b.brep.edges.get(i.edge).ok_or_else(|| CmdError::Params(format!("edge {} does not exist", i.edge)))?;
+    let b = s.doc.body(body).ok_or_else(|| CmdError::params(msg::common::NO_BODY, [body.to_string()]))?;
+    let e = b
+        .brep
+        .edges
+        .get(i.edge)
+        .ok_or_else(|| CmdError::params(msg::feature::EDGE_DOES_NOT_EXIST, [i.edge.to_string()]))?;
     let v = |k: u32| b.brep.vertices.get(k as usize).map(|v| Point3::from(v.point));
     let (Some(a), Some(c)) = (v(e.vertices[0]), v(e.vertices[1])) else {
-        return Err(CmdError::Failed("edge without vertices".into()));
+        return Err(CmdError::failed(msg::feature::EDGE_WITHOUT_VERTICES, []));
     };
     let mid = Point3::from((a.coords + c.coords) / 2.0);
     let along = surfacecraft_geom::normalize(c - a).unwrap_or_else(Vec3::z);
     let half = ((c - a).norm() / 2.0) * 0.6;
     let r = i.search.unwrap_or(10.0);
     if !(r.is_finite() && r > 0.0) {
-        return Err(CmdError::Params("search must be positive".into()));
+        return Err(CmdError::params(msg::feature::SEARCH_MUST_BE_POSITIVE, []));
     }
-    let m = s.doc.mesh(mesh).map(|m| m.mesh.clone()).ok_or_else(|| CmdError::Params(format!("no mesh {mesh}")))?;
+    let m = s
+        .doc
+        .mesh(mesh)
+        .map(|m| m.mesh.clone())
+        .ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [mesh.to_string()]))?;
     let normals = m.vertex_normals();
     let mut pts = Vec::new();
     let mut nrm = Vec::new();
@@ -61,9 +70,9 @@ pub(super) fn suggest_fillet(s: &mut Session, i: SuggestIn) -> CmdResult<Suggest
         }
     }
     let f = surfacecraft_fit::primitive::fit_cylinder(&pts, &nrm)
-        .ok_or_else(|| CmdError::Failed("no rounded scan near this edge".into()))?;
+        .ok_or_else(|| CmdError::failed(msg::feature::NO_ROUNDED_SCAN_NEAR_THIS_EDGE, []))?;
     let surfacecraft_fit::Primitive::Cylinder { radius, .. } = f.primitive else {
-        return Err(CmdError::Failed("no cylinder".into()));
+        return Err(CmdError::failed(msg::feature::NO_CYLINDER_GIVEN, []));
     };
     Ok(SuggestOut { radius, rms: f.rms, points: pts.len() })
 }
@@ -119,19 +128,19 @@ pub(super) fn suggest_axis(s: &mut Session, i: SuggestAxisIn) -> CmdResult<Sugge
     if let Some(pl) = surfacecraft_fit::primitive::fit(PrimitiveKind::Plane, &p, &n)
         && pl.rms <= floor * 1.2 + 1e-9
     {
-        return Err(CmdError::Failed("the scan is planar: it has no axis".into()));
+        return Err(CmdError::failed(msg::feature::THE_SCAN_IS_PLANAR_IT_HAS, []));
     }
     // the simplest surface within 20 % of the best residual wins (a barely tapered cone is a cylinder)
     let best = fits
         .into_iter()
         .find(|f| f.rms <= floor * 1.2 + 1e-9)
-        .ok_or_else(|| CmdError::Failed("no surface of revolution fits these scan points".into()))?;
+        .ok_or_else(|| CmdError::failed(msg::feature::NO_SURFACE_OF_REVOLUTION_FITS_THESE, []))?;
     let (origin, dir, surface, radius) = match best.primitive {
         Primitive::Cylinder { point, axis, radius } => (point, axis, "cylinder", radius),
         Primitive::Cone { apex, axis, .. } => (apex, axis, "cone", 0.0),
         Primitive::Torus { center, axis, major_radius, .. } => (center, axis, "torus", major_radius),
         Primitive::Sphere { center, radius } => (center, [0.0, 0.0, 1.0], "sphere", radius),
-        Primitive::Plane { .. } => return Err(CmdError::Failed("the scan is planar: it has no axis".into())),
+        Primitive::Plane { .. } => return Err(CmdError::failed(msg::feature::THE_SCAN_IS_PLANAR_IT_HAS, [])),
     };
     Ok(SuggestAxisOut {
         axis_origin: origin,
@@ -179,7 +188,7 @@ pub(super) fn suggest_draft(s: &mut Session, i: SuggestDraftIn) -> CmdResult<Sug
     use surfacecraft_fit::{Primitive, PrimitiveKind};
     let pull = surfacecraft_geom::normalize(Vec3::from(i.pull))
         .filter(|v| v.iter().all(|c| c.is_finite()))
-        .ok_or_else(|| CmdError::Params("`pull` must be a finite non-zero direction".into()))?;
+        .ok_or_else(|| CmdError::params(msg::feature::PULL_MUST_BE_A_FINITE_NON, []))?;
     let (p, n) = selection_points(s, &i.region, &i.mesh, &i.triangles)?;
     let plane = surfacecraft_fit::primitive::fit(PrimitiveKind::Plane, &p, &n);
     let cone = surfacecraft_fit::primitive::fit(PrimitiveKind::Cone, &p, &n);
@@ -191,11 +200,11 @@ pub(super) fn suggest_draft(s: &mut Session, i: SuggestDraftIn) -> CmdResult<Sug
     };
     if use_cone && let Some(c) = cone {
         let Primitive::Cone { axis, half_angle, .. } = c.primitive else {
-            return Err(CmdError::Failed("no cone".into()));
+            return Err(CmdError::failed(msg::feature::NO_CONE_GIVEN, []));
         };
         // the cone must be turned about the pull for a draft in the mould sense
         if Vec3::from(axis).dot(&pull).abs() < 0.9 {
-            return Err(CmdError::Failed("the conical face is not turned about the pull direction".into()));
+            return Err(CmdError::failed(msg::feature::THE_CONICAL_FACE_IS_NOT_TURNED, []));
         }
         // a cone opening along the pull widens along it: its walls lean out, going along the pull
         let sign = if Vec3::from(axis).dot(&pull) > 0.0 { -1.0 } else { 1.0 };
@@ -206,9 +215,9 @@ pub(super) fn suggest_draft(s: &mut Session, i: SuggestDraftIn) -> CmdResult<Sug
             points: c.count,
         });
     }
-    let pl = plane.ok_or_else(|| CmdError::Failed("no plane or cone fits these scan points".into()))?;
+    let pl = plane.ok_or_else(|| CmdError::failed(msg::feature::NO_PLANE_OR_CONE_FITS_THESE, []))?;
     let Primitive::Plane { normal, .. } = pl.primitive else {
-        return Err(CmdError::Failed("no plane".into()));
+        return Err(CmdError::failed(msg::feature::NO_PLANE_GIVEN, []));
     };
     // outward normal of the scanned face: the fitted normal turned to agree with the mesh normals
     let mean = n.iter().fold(Vec3::zeros(), |a, v| a + v);

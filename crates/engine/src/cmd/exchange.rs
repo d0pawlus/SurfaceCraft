@@ -1,5 +1,6 @@
 //! `export.*` / `import.*`: CAD exchange (STEP; IGES in M5).
 use super::{CmdError, CmdResult, CommandSpec, ObjRef, read_file, write_file};
+use crate::messages as msg;
 use crate::{Session, command};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -39,7 +40,7 @@ pub struct ExportOut {
 
 fn collect(s: &Session, objects: &[ObjRef]) -> CmdResult<Vec<(String, Brep)>> {
     if objects.is_empty() {
-        return Err(CmdError::Params("no objects to export".into()));
+        return Err(CmdError::params(msg::exchange::NO_OBJECTS_TO_EXPORT, []));
     }
     let mut out = Vec::new();
     for o in objects {
@@ -47,9 +48,9 @@ fn collect(s: &Session, objects: &[ObjRef]) -> CmdResult<Vec<(String, Brep)>> {
         let item = match kind {
             ObjectKind::Surface => s.doc.surface(id).map(|x| (x.name.clone(), (*x.sheet).clone())),
             ObjectKind::Body => s.doc.body(id).map(|x| (x.name.clone(), (*x.brep).clone())),
-            _ => return Err(CmdError::Params(format!("{id} is not a surface or body"))),
+            _ => return Err(CmdError::params(msg::exchange::IS_NOT_A_SURFACE_OR_BODY, [id.to_string()])),
         };
-        out.push(item.ok_or_else(|| CmdError::Params(format!("no object {id}")))?);
+        out.push(item.ok_or_else(|| CmdError::params(msg::common::NO_OBJECT, [id.to_string()]))?);
     }
     Ok(out)
 }
@@ -90,7 +91,7 @@ fn export_step(s: &mut Session, i: ExportIn) -> CmdResult<ExportOut> {
         let text = solids_text(&name, &items)?;
         finish(s, text, i.path, items.len(), "solids")
     } else {
-        Err(CmdError::Params("sheets and solids go to separate STEP files: export them in two calls".into()))
+        Err(CmdError::params(msg::exchange::SHEETS_AND_SOLIDS_GO_TO_SEPARATE, []))
     }
 }
 
@@ -125,12 +126,12 @@ fn import_step(s: &mut Session, i: ImportIn) -> CmdResult<ImportOut> {
     let bytes = match (&i.path, &i.data) {
         (Some(p), None) => read_file(s, p)?,
         (None, Some(d)) => base64::decode(d).map_err(CmdError::Params)?,
-        _ => return Err(CmdError::Params("give exactly one of `path` or `data`".into())),
+        _ => return Err(CmdError::params(msg::common::GIVE_EXACTLY_ONE_OF_PATH_OR, [])),
     };
     let surfacecraft_kernel::step::Imported { bodies: recs, refused } =
         surfacecraft_kernel::step::import_report(&bytes)?;
     if recs.is_empty() {
-        return Err(CmdError::Failed("the file has no bodies".into()));
+        return Err(CmdError::failed(msg::exchange::THE_FILE_HAS_NO_BODIES, []));
     }
     let name = i.name.unwrap_or_else(|| "imported".into());
     let mut bodies = Vec::new();

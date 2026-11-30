@@ -2,6 +2,7 @@
 //! layouts are scaled with it; fitted freeform surfaces cannot be, so their presence refuses
 //! the scaling. Bodies are not linked to a mesh and stay as they are.
 use crate::cmd::{CmdError, CmdResult};
+use crate::messages as msg;
 use surfacecraft_doc::{Document, ObjectId};
 use surfacecraft_fit::primitive::Primitive;
 use surfacecraft_geom::{Mesh, Point3, Vec3};
@@ -71,15 +72,12 @@ impl Dependents {
         }
         let names: Vec<String> =
             self.surfaces.iter().filter_map(|&id| doc.surface(id).map(|s| format!("{} ({id})", s.name))).collect();
-        Err(CmdError::Params(format!(
-            "the surfaces {} were fitted to this mesh and cannot be rescaled: delete them and fit again after scaling",
-            names.join(", ")
-        )))
+        Err(CmdError::params(msg::mesh::THE_SURFACES_WERE_FITTED_TO_THIS, [names.join(", ").to_string()]))
     }
 
     /// Scales every dependent about `o` by `f`.
     pub(super) fn rescale(&self, doc: &mut Document, o: &Vec3, f: f64) -> CmdResult<Rescaled> {
-        let too_big = || CmdError::Params("the scaled mesh would not be finite".into());
+        let too_big = || CmdError::params(msg::mesh::THE_SCALED_MESH_WOULD_NOT_BE, []);
         let mut done = Rescaled::default();
         for r in doc.regions.iter_mut().filter(|r| self.regions.contains(&r.id)) {
             r.rms = r.rms.map(|v| v * f);

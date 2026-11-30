@@ -2,6 +2,7 @@
 //! sketch dimensions and the numeric fields of features may use expressions instead of numbers,
 //! and changing a parameter recomputes everything that uses it as one undo step.
 use super::{CmdError, CmdResult, CommandSpec};
+use crate::messages as msg;
 use crate::{Session, command};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -163,14 +164,17 @@ fn require_integrity(s: &Session) -> CmdResult<()> {
     if bad.is_empty() {
         return Ok(());
     }
-    Err(CmdError::Params(format!("the document holds expressions that do not parse: {}", bad.join(", "))))
+    Err(CmdError::params(msg::param::THE_DOCUMENT_HOLDS_EXPRESSIONS_THAT_DO, [bad.join(", ").to_string()]))
 }
 
 fn delete(s: &mut Session, i: NameIn) -> CmdResult<DeleteOut> {
     require_integrity(s)?;
     let users = users_of(&s.doc, &i.name);
     if !users.is_empty() {
-        return Err(CmdError::Params(format!("parameter `{}` is used by {}", i.name, users_text(&users))));
+        return Err(CmdError::params(
+            msg::param::PARAMETER_IS_USED_BY,
+            [i.name.to_string(), users_text(&users).to_string()],
+        ));
     }
     s.doc.params = s.doc.params.without(&i.name).map_err(|e| CmdError::Params(e.0))?;
     Ok(DeleteOut { name: i.name })

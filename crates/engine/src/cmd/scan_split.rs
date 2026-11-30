@@ -5,6 +5,7 @@
 //! that tells "the inner skin of one hollow part" (a cavity: its triangles face the void) from
 //! "a separate part inside another" (an inclusion).
 use super::{CmdError, CmdResult, CommandSpec, ObjRef};
+use crate::messages as msg;
 use crate::{Session, command};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -174,9 +175,9 @@ pub(crate) fn split(s: &mut Session, i: SplitIn) -> CmdResult<SplitOut> {
     let id = i.object.resolve(s, ObjectKind::Mesh)?;
     let share = i.min_share.unwrap_or(MIN_SHARE);
     if !(share.is_finite() && share > 0.0 && share <= 1.0) {
-        return Err(CmdError::Params("min_share must be above 0 and at most 1".into()));
+        return Err(CmdError::params(msg::scan::MIN_SHARE_MUST_BE_ABOVE_0, []));
     }
-    let obj = s.doc.mesh(id).ok_or_else(|| CmdError::Params(format!("no mesh {id}")))?;
+    let obj = s.doc.mesh(id).ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [id.to_string()]))?;
     let (mesh, base): (Arc<Mesh>, String) = (obj.mesh.clone(), obj.name.clone());
     let Analysis { parts: listed, extra, rest, nests } = analyse(&mesh, share, true);
     if listed.is_empty() {

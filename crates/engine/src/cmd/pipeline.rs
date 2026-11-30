@@ -10,6 +10,7 @@ use super::qa::{CompareIn, CompareOut, QaIn, compare, scan_qa};
 use super::region::{AutoIn, RegionsOut, auto_segment};
 use super::wrap::PATCH_LIMIT;
 use super::{CmdError, CmdResult, CommandSpec, ObjRef};
+use crate::messages as msg;
 use crate::{Session, command};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -290,23 +291,24 @@ fn settings(s: &Session, i: &ToSolidIn) -> CmdResult<Settings> {
     let tolerance = positive(i.tolerance.unwrap_or(TOLERANCE), "tolerance")?;
     let min_within = i.min_within.unwrap_or(MIN_WITHIN);
     if !(min_within.is_finite() && (0.0..=1.0).contains(&min_within)) {
-        return Err(CmdError::Params("min_within must be within 0..=1".into()));
+        return Err(CmdError::params(msg::common::MIN_WITHIN_MUST_BE_WITHIN_0, []));
     }
     if i.thickness.is_some() && i.method == Method::Hybrid {
-        return Err(CmdError::Params(
-            "thickness makes a shell from an open scan with method `freeform` (or `auto`): it has no meaning with method `hybrid`".into(),
-        ));
+        return Err(CmdError::params(msg::pipeline::THICKNESS_MAKES_A_SHELL_FROM_AN, []));
     }
     if i.reuse_regions && i.method == Method::Freeform {
-        return Err(CmdError::Params("reuse_regions has no meaning with method `freeform`".into()));
+        return Err(CmdError::params(msg::pipeline::REUSE_REGIONS_HAS_NO_MEANING_WITH, []));
     }
     if i.reuse_regions && s.doc.regions_of(scan).next().is_none() {
-        return Err(CmdError::Params("reuse_regions: the scan has no regions (run without it to segment)".into()));
+        return Err(CmdError::params(msg::pipeline::REUSE_REGIONS_THE_SCAN_HAS_NO, []));
     }
     if let Some(m) = i.max_patches
         && !(freeform::MIN_PATCHES..=PATCH_LIMIT).contains(&m)
     {
-        return Err(CmdError::Params(format!("max_patches must be {}..={PATCH_LIMIT}", freeform::MIN_PATCHES)));
+        return Err(CmdError::params(
+            msg::pipeline::MAX_PATCHES_MUST_BE,
+            [(freeform::MIN_PATCHES).to_string(), PATCH_LIMIT.to_string()],
+        ));
     }
     handle_settings(i)?;
     Ok(Settings {
@@ -329,20 +331,20 @@ fn handle_settings(i: &ToSolidIn) -> CmdResult<()> {
     if let Some(h) = i.handle_size
         && !(h.is_finite() && h > 0.0)
     {
-        return Err(CmdError::Params(format!("handle_size must be a positive number of mm, not {h}")));
+        return Err(CmdError::params(msg::pipeline::HANDLE_SIZE_MUST_BE_A_POSITIVE, [h.to_string()]));
     }
     if !i.close_handles {
         return if i.handle_size.is_some() {
-            Err(CmdError::Params("`handle_size` needs `close_handles: true`".into()))
+            Err(CmdError::params(msg::pipeline::HANDLE_SIZE_NEEDS_CLOSE_HANDLES_TRUE, []))
         } else {
             Ok(())
         };
     }
     if i.method == Method::Primitives || i.method == Method::Hybrid || i.reuse_regions {
-        return Err(CmdError::Params("`close_handles` prepares the scan for method `freeform` (or `auto`): it has no meaning with method `primitives`, `hybrid` or `reuse_regions`".into()));
+        return Err(CmdError::params(msg::pipeline::CLOSE_HANDLES_PREPARES_THE_SCAN_FOR, []));
     }
     if i.thickness.is_some() {
-        return Err(CmdError::Params("`close_handles` is not combined with `thickness`: close the handles with `mesh.close_handles` and thicken the new mesh".into()));
+        return Err(CmdError::params(msg::pipeline::CLOSE_HANDLES_IS_NOT_COMBINED_WITH, []));
     }
     Ok(())
 }
@@ -351,10 +353,8 @@ fn triangle_count(s: &Session, scan: ObjectId) -> usize {
     s.doc.mesh(scan).map_or(0, |m| m.mesh.triangle_count())
 }
 
-fn message_of(e: &CmdError) -> &str {
-    match e {
-        CmdError::Params(m) | CmdError::Failed(m) | CmdError::Unavailable(m) => m,
-    }
+fn message_of(e: &CmdError) -> String {
+    e.text()
 }
 
 /// Copies the role and faces `body.from_regions` reports into the modelled list.
@@ -363,7 +363,7 @@ fn apply_roles(modelled: &mut [Modelled], faces_of: &[FaceOf]) {
         let Some(f) = faces_of.iter().find(|f| f.object == m.primitive) else { continue };
         m.role.clone_from(&f.role);
         m.faces.clone_from(&f.faces);
-        m.skipped = f.how.strip_prefix("skipped: ").map(str::to_string);
+        m.skipped = f.skipped.then(|| f.how.strip_prefix("skipped: ").unwrap_or(&f.how).to_string());
     }
 }
 
@@ -385,7 +385,7 @@ fn summary(c: &CompareOut, scan_vertices: usize) -> DeviationSummary {
 fn prepare(s: &mut Session, i: &ToSolidIn, scan: ObjectId) -> CmdResult<ScanSummary> {
     let qa = scan_qa(s, QaIn { object: ObjRef::Id(scan.0) })?;
     if let Some(f) = qa.findings.iter().find(|f| BLOCKING_FINDINGS.contains(&f.code.as_str())) {
-        return Err(CmdError::Failed(format!("the scan cannot be modelled: {}", f.message)));
+        return Err(CmdError::failed(msg::pipeline::THE_SCAN_CANNOT_BE_MODELLED, [f.message.to_string()]));
     }
     let (mut filled, mut left, mut inward, mut non_manifold) = (0, qa.holes, 0, qa.non_manifold_edges);
     if i.clean && !i.reuse_regions {

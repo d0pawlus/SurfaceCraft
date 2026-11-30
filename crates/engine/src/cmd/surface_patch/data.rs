@@ -4,9 +4,10 @@ use super::PatchIn;
 use super::sides::{Resolved, V2, V3, dist};
 use crate::Session;
 use crate::cmd::{CmdError, CmdResult};
+use crate::messages as msg;
 use std::sync::Arc;
 use surfacecraft_doc::{ObjectId, ObjectKind};
-use surfacecraft_fit::param::{CANCELLED as FLATTEN_CANCELLED, flatten_cancellable};
+use surfacecraft_fit::param::{FlattenError, flatten_cancellable};
 use surfacecraft_geom::{Cancel, KdTree, Mesh, Point3};
 
 /// Local/global steps of the flattening.
@@ -34,11 +35,14 @@ pub(super) struct Gathered {
     pub data_uv: Option<Vec<V2>>,
     /// Parameters of every side's given points, with a flattening.
     pub side_uv: Option<Vec<Vec<V2>>>,
+    /// Why the fit projects on the plane of the outline although the data came from a region
+    /// (the warning that says so); `None` when it was flattened or no region was given.
+    pub plane_note: Option<String>,
 }
 
 impl Gathered {
     fn none() -> Self {
-        Self { data: Vec::new(), data_uv: None, side_uv: None }
+        Self { data: Vec::new(), data_uv: None, side_uv: None, plane_note: None }
     }
 }
 
@@ -46,32 +50,37 @@ impl Gathered {
 /// it names none.
 pub(super) fn resolve_scan(s: &Session, i: &PatchIn) -> CmdResult<Option<Scan>> {
     let (mesh_id, tris, region) = match (&i.region, &i.mesh) {
-        (Some(_), Some(_)) => return Err(CmdError::Params("give `region` or `mesh`, not both".into())),
+        (Some(_), Some(_)) => return Err(CmdError::params(msg::surface::GIVE_REGION_OR_MESH_NOT_BOTH, [])),
         (Some(r), None) => {
             if i.triangles.is_some() {
-                return Err(CmdError::Params("`triangles` goes with `mesh`, not with `region`".into()));
+                return Err(CmdError::params(msg::surface::TRIANGLES_GOES_WITH_MESH_NOT_WITH, []));
             }
             let rid = r.resolve(s, ObjectKind::Region)?;
-            let reg = s.doc.region(rid).ok_or_else(|| CmdError::Params(format!("no region {rid}")))?;
+            let reg =
+                s.doc.region(rid).ok_or_else(|| CmdError::params(msg::common::NO_REGION_ID, [rid.to_string()]))?;
             (reg.mesh, reg.triangles.to_vec(), Some(rid))
         }
         (None, Some(m)) => {
             let mid = m.resolve(s, ObjectKind::Mesh)?;
             let all = s.doc.mesh(mid).map_or(0, |m| m.mesh.triangle_count());
-            let all = u32::try_from(all).map_err(|_| CmdError::Params("the mesh has too many triangles".into()))?;
+            let all =
+                u32::try_from(all).map_err(|_| CmdError::params(msg::surface::THE_MESH_HAS_TOO_MANY_TRIANGLES, []))?;
             (mid, i.triangles.clone().unwrap_or_else(|| (0..all).collect()), None)
         }
         (None, None) => {
             if i.triangles.is_some() {
-                return Err(CmdError::Params("`triangles` needs `mesh`".into()));
+                return Err(CmdError::params(msg::surface::TRIANGLES_NEEDS_MESH, []));
             }
             return Ok(None);
         }
     };
-    let mesh =
-        s.doc.mesh(mesh_id).map(|m| m.mesh.clone()).ok_or_else(|| CmdError::Params(format!("no mesh {mesh_id}")))?;
+    let mesh = s
+        .doc
+        .mesh(mesh_id)
+        .map(|m| m.mesh.clone())
+        .ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [mesh_id.to_string()]))?;
     if let Some(t) = tris.iter().find(|&&t| t as usize >= mesh.triangle_count()) {
-        return Err(CmdError::Params(format!("triangle {t} out of range")));
+        return Err(CmdError::params(msg::common::TRIANGLE_OUT_OF_RANGE, [t.to_string()]));
     }
     Ok(Some(Scan { mesh, triangles: tris, region }))
 }
@@ -162,8 +171,8 @@ fn flattened(
     let flat = match flatten_cancellable(&scan.mesh, &scan.triangles, ARAP_ITERATIONS, cancel) {
         Ok(f) => f,
         // a cancelled call is ended by the caller, which looks at the flag
-        Err(why) if why == FLATTEN_CANCELLED => return None,
-        Err(why) => {
+        Err(FlattenError::Cancelled) => return None,
+        Err(FlattenError::Failed(why)) => {
             warnings.push(format!("the region could not be flattened ({why}): the plane of the outline is used"));
             return None;
         }
@@ -195,7 +204,10 @@ pub(super) fn gather(
 ) -> CmdResult<Gathered> {
     let Some(scan) = scan else { return Ok(Gathered::none()) };
     let ids = vertex_ids(scan);
+    let notes_before = warnings.len();
     let flat = flattened(scan, sides, gap_tol, warnings, max_flatten, cancel);
+    // `flattened` that gives nothing says why in a warning (or ends silently: then there is none)
+    let plane_note = if flat.is_none() { warnings.get(notes_before).cloned() } else { None };
     if cancel.is_cancelled() {
         return Err(crate::cmd::cancelled());
     }
@@ -217,7 +229,7 @@ pub(super) fn gather(
         uv = keep.iter().filter_map(|&k| uv.get(k).copied()).collect();
     }
     Ok(match flat {
-        Some((_, side_uv)) => Gathered { data, data_uv: Some(uv), side_uv: Some(side_uv) },
-        None => Gathered { data, data_uv: None, side_uv: None },
+        Some((_, side_uv)) => Gathered { data, data_uv: Some(uv), side_uv: Some(side_uv), plane_note },
+        None => Gathered { data, data_uv: None, side_uv: None, plane_note },
     })
 }

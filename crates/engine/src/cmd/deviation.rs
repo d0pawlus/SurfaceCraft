@@ -1,6 +1,7 @@
 //! `deviation.*`: how far a scan is from a reference, as a colour map, statistics, hotspots and
 //! the deviation from one fitted primitive.
 use super::{CmdError, CmdResult, CommandSpec, ObjRef};
+use crate::messages as msg;
 use crate::{Session, command, read_command};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -248,7 +249,11 @@ pub struct NoiseOut {
 }
 
 pub(crate) fn positive(v: f64, what: &str) -> CmdResult<f64> {
-    if v.is_finite() && v > 0.0 { Ok(v) } else { Err(CmdError::Params(format!("{what} must be positive"))) }
+    if v.is_finite() && v > 0.0 {
+        Ok(v)
+    } else {
+        Err(CmdError::params(msg::deviation::MUST_BE_POSITIVE, [what.to_string()]))
+    }
 }
 
 fn region_of(s: &Session, r: &Option<ObjRef>) -> CmdResult<Option<ObjectId>> {
@@ -296,15 +301,18 @@ fn measure(
     tess: f64,
     facing: bool,
 ) -> CmdResult<Measured> {
-    let mesh =
-        s.doc.mesh(mesh_id).map(|o| o.mesh.clone()).ok_or_else(|| CmdError::Params(format!("no mesh {mesh_id}")))?;
+    let mesh = s
+        .doc
+        .mesh(mesh_id)
+        .map(|o| o.mesh.clone())
+        .ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [mesh_id.to_string()]))?;
     let nv = mesh.vertex_count();
     let mut in_scope = vec![true; mesh.triangle_count()];
     let mut vert_in = vec![true; nv];
     if let Some(rid) = region {
-        let reg = s.doc.region(rid).ok_or_else(|| CmdError::Params(format!("no region {rid}")))?;
+        let reg = s.doc.region(rid).ok_or_else(|| CmdError::params(msg::common::NO_REGION_ID, [rid.to_string()]))?;
         if reg.mesh != mesh_id {
-            return Err(CmdError::Params("the region belongs to another mesh".into()));
+            return Err(CmdError::params(msg::deviation::THE_REGION_BELONGS_TO_ANOTHER_MESH, []));
         }
         in_scope.fill(false);
         vert_in.fill(false);
@@ -327,7 +335,10 @@ fn measure(
     let ns: &[Vec3] = if facing { &scope_normals } else { &[] };
     let values: Vec<Sample> = match s.doc.kind_of(against) {
         Some(ObjectKind::Primitive) => {
-            let po = s.doc.primitive(against).ok_or_else(|| CmdError::Params(format!("no primitive {against}")))?;
+            let po = s
+                .doc
+                .primitive(against)
+                .ok_or_else(|| CmdError::params(msg::common::NO_PRIMITIVE, [against.to_string()]))?;
             // a plane has no inherent side: it is judged by the scan normals of its fit region
             let fit_vote = po
                 .region
@@ -339,11 +350,12 @@ fn measure(
             samples_primitive(&pts, ns, &prim)
         }
         Some(ObjectKind::Mesh) => {
-            let t = s.doc.mesh(against).ok_or_else(|| CmdError::Params(format!("no mesh {against}")))?;
+            let t =
+                s.doc.mesh(against).ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [against.to_string()]))?;
             samples_mesh(&pts, ns, &Bvh::build(&t.mesh), max_distance)
         }
         Some(ObjectKind::Body) => {
-            let b = s.doc.body(against).ok_or_else(|| CmdError::Params(format!("no body {against}")))?;
+            let b = s.doc.body(against).ok_or_else(|| CmdError::params(msg::common::NO_BODY, [against.to_string()]))?;
             // bounded, so that a hostile tolerance cannot ask for an enormous tessellation
             let chord = tess.clamp(CHORD_BOUNDS.0, CHORD_BOUNDS.1);
             let t = surfacecraft_kernel::tess::tessellate(&b.brep, Some(chord))?;
@@ -352,8 +364,12 @@ fn measure(
         Some(ObjectKind::Surface) => {
             // the distance to a freeform surface is unsigned and has no normal: every point counts
             // as outside, facing, and its areas are surface areas
-            let o = s.doc.surface(against).ok_or_else(|| CmdError::Params(format!("no surface {against}")))?;
-            let face = o.sheet.faces.first().ok_or_else(|| CmdError::Failed("the surface has no face".into()))?;
+            let o = s
+                .doc
+                .surface(against)
+                .ok_or_else(|| CmdError::params(msg::common::NO_SURFACE, [against.to_string()]))?;
+            let face =
+                o.sheet.faces.first().ok_or_else(|| CmdError::failed(msg::common::THE_SURFACE_HAS_NO_FACE, []))?;
             let probe = surfacecraft_kernel::nurbs::SurfaceProbe::new(&face.surface)?;
             pts.iter()
                 .map(|p| Sample {
@@ -363,7 +379,7 @@ fn measure(
                 })
                 .collect()
         }
-        _ => return Err(CmdError::Params("compare against a primitive, mesh, body or surface".into())),
+        _ => return Err(CmdError::params(msg::deviation::COMPARE_AGAINST_A_PRIMITIVE_MESH_BODY, [])),
     };
     let mut samples = vec![Sample::UNMEASURED; nv];
     for (&i, v) in idx.iter().zip(values) {
@@ -389,7 +405,7 @@ fn compute(s: &mut Session, i: ComputeIn) -> CmdResult<ComputeOut> {
         let colours = colorize(&values, tol);
         let stored: Vec<f32> = values.iter().map(|&d| d as f32).collect();
         if !s.insert_map(id, colours, stored) {
-            return Err(CmdError::Params(format!("no mesh {id}")));
+            return Err(CmdError::params(msg::common::NO_MESH_ID, [id.to_string()]));
         }
     }
     let noise = estimate_noise(&m.mesh);
@@ -414,11 +430,11 @@ fn hotspots_cmd(s: &Session, i: HotspotsIn) -> CmdResult<HotspotsOut> {
     let maxd = positive(i.max_distance.unwrap_or(REACH), "max_distance")?;
     let min_area = i.min_area.unwrap_or(0.0);
     if !(min_area.is_finite() && min_area >= 0.0) {
-        return Err(CmdError::Params("min_area must be zero or positive".into()));
+        return Err(CmdError::params(msg::deviation::MIN_AREA_MUST_BE_ZERO_OR, []));
     }
     let limit = i.limit.unwrap_or(50);
     if limit > MAX_LIMIT {
-        return Err(CmdError::Params(format!("limit must be at most {MAX_LIMIT}")));
+        return Err(CmdError::params(msg::deviation::LIMIT_MUST_BE_AT_MOST, [MAX_LIMIT.to_string()]));
     }
     let id = i.object.resolve(s, ObjectKind::Mesh)?;
     let region = region_of(s, &i.region)?;
@@ -434,7 +450,11 @@ fn hotspots_cmd(s: &Session, i: HotspotsIn) -> CmdResult<HotspotsOut> {
 
 fn to_primitive_cmd(s: &Session, i: ToPrimitiveIn) -> CmdResult<ToPrimitiveOut> {
     let region = i.region.resolve(s, ObjectKind::Region)?;
-    let mesh = s.doc.region(region).map(|r| r.mesh).ok_or_else(|| CmdError::Params(format!("no region {region}")))?;
+    let mesh = s
+        .doc
+        .region(region)
+        .map(|r| r.mesh)
+        .ok_or_else(|| CmdError::params(msg::common::NO_REGION_ID, [region.to_string()]))?;
     let primitive = i.primitive.resolve(s, ObjectKind::Primitive)?;
     let kind = s.doc.primitive(primitive).map_or("unknown", |p| kind_name(&p.primitive));
     // a primitive has no reach: every facing point of the region is measured
@@ -454,19 +474,17 @@ fn clear(s: &mut Session, i: MeshIn) -> CmdResult<ClearOut> {
 /// still be valid for the scan's geometry (see `Session::live_map`).
 fn at_cmd(s: &Session, i: AtIn) -> CmdResult<AtOut> {
     let id = i.object.resolve(s, ObjectKind::Mesh)?;
-    let map = s.live_map(id).ok_or_else(|| {
-        CmdError::Failed(format!("{id} has no current deviation map: run deviation.compute with show"))
-    })?;
+    let map = s
+        .live_map(id)
+        .ok_or_else(|| CmdError::failed(msg::deviation::HAS_NO_CURRENT_DEVIATION_MAP_RUN, [id.to_string()]))?;
     let values = &map.values;
-    let mesh = s.doc.mesh(id).ok_or_else(|| CmdError::Params(format!("no mesh {id}")))?;
+    let mesh = s.doc.mesh(id).ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [id.to_string()]))?;
     if values.len() != mesh.mesh.vertex_count() {
-        return Err(CmdError::Failed(format!("the deviation map of {id} does not fit its mesh")));
+        return Err(CmdError::failed(msg::deviation::THE_DEVIATION_MAP_OF_DOES_NOT, [id.to_string()]));
     }
-    let corners = mesh
-        .mesh
-        .triangles
-        .get(i.triangle as usize)
-        .ok_or_else(|| CmdError::Params(format!("triangle {} is not on {id}", i.triangle)))?;
+    let corners = mesh.mesh.triangles.get(i.triangle as usize).ok_or_else(|| {
+        CmdError::params(msg::deviation::TRIANGLE_IS_NOT_ON, [i.triangle.to_string(), id.to_string()])
+    })?;
     let counted: Vec<f64> = corners
         .iter()
         .filter_map(|&vi| values.get(vi as usize))
@@ -479,7 +497,11 @@ fn at_cmd(s: &Session, i: AtIn) -> CmdResult<AtOut> {
 
 fn noise(s: &mut Session, i: MeshIn) -> CmdResult<NoiseOut> {
     let id = i.object.resolve(s, ObjectKind::Mesh)?;
-    let m = s.doc.mesh(id).map(|m| m.mesh.clone()).ok_or_else(|| CmdError::Params(format!("no mesh {id}")))?;
+    let m = s
+        .doc
+        .mesh(id)
+        .map(|m| m.mesh.clone())
+        .ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [id.to_string()]))?;
     let sigma = estimate_noise(&m);
     let advice = if sigma > NOISE_PRIMITIVE_MM {
         format!("noise is above the {NOISE_PRIMITIVE_MM} mm primitive tolerance: expect RMS above it")

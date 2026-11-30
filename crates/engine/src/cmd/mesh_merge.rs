@@ -4,6 +4,7 @@
 //! scans stay as they are; the new mesh is one undo step. Scans that disagree in their overlap by
 //! more than the tolerance, or whose normals oppose, are refused with the numbers (no mesh).
 use super::{CmdError, CmdResult, CommandSpec, ObjRef};
+use crate::messages as msg;
 use crate::{Session, command};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -402,20 +403,26 @@ fn stage_name(s: Stage) -> &'static str {
 /// The meshes of `objects`, each once.
 fn meshes_of(s: &Session, objects: &[ObjRef]) -> CmdResult<(Vec<ObjectId>, Vec<Mesh>)> {
     if !(2..=MAX_OBJECTS).contains(&objects.len()) {
-        return Err(CmdError::Params(format!("objects must list 2 to {MAX_OBJECTS} meshes, not {}", objects.len())));
+        return Err(CmdError::params(
+            msg::mesh::OBJECTS_MUST_LIST_2_TO_MESHES,
+            [MAX_OBJECTS.to_string(), objects.len().to_string()],
+        ));
     }
     let mut ids: Vec<ObjectId> = Vec::with_capacity(objects.len());
     for o in objects {
         let id = o.resolve(s, ObjectKind::Mesh)?;
         if ids.contains(&id) {
-            return Err(CmdError::Params(format!("mesh {id} is listed twice: list each scan once")));
+            return Err(CmdError::params(msg::mesh::MESH_IS_LISTED_TWICE_LIST_EACH, [id.to_string()]));
         }
         ids.push(id);
     }
     let meshes = ids
         .iter()
         .map(|&id| {
-            s.doc.mesh(id).map(|m| m.mesh.as_ref().clone()).ok_or_else(|| CmdError::Params(format!("no mesh {id}")))
+            s.doc
+                .mesh(id)
+                .map(|m| m.mesh.as_ref().clone())
+                .ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [id.to_string()]))
         })
         .collect::<CmdResult<Vec<Mesh>>>()?;
     Ok((ids, meshes))
@@ -436,7 +443,7 @@ fn run(meshes: &[Mesh], params: Params, s: &Session) -> CmdResult<(Option<Mesh>,
     let (mesh, rep) = result.map_err(|e| match e {
         MergeError::Cancelled => super::cancelled(),
         MergeError::Params(p) => CmdError::Params(p),
-        MergeError::Invalid(k, p) => CmdError::Failed(format!("scan {k} is invalid: {p}")),
+        MergeError::Invalid(k, p) => CmdError::failed(msg::mesh::SCAN_IS_INVALID, [k.to_string(), p.to_string()]),
     })?;
     Ok((mesh, rep, times))
 }
@@ -458,9 +465,9 @@ fn note_of(rep: &Report, triangles: usize) -> String {
 /// Checks the meshes, then the tolerance: given, or (only then is the noise estimated) from the scans.
 fn tolerance_of(meshes: &[Mesh], given: Option<f64>) -> CmdResult<(Vec<Option<f64>>, f64, &'static str)> {
     for (k, m) in meshes.iter().enumerate() {
-        m.validate().map_err(|e| CmdError::Params(format!("scan {k} is invalid: {e}")))?;
+        m.validate().map_err(|e| CmdError::params(msg::mesh::SCAN_IS_INVALID, [k.to_string(), e.to_string()]))?;
         if m.triangles.is_empty() {
-            return Err(CmdError::Params(format!("scan {k} has no triangles")));
+            return Err(CmdError::params(msg::mesh::SCAN_HAS_NO_TRIANGLES, [k.to_string()]));
         }
     }
     if let Some(t) = given {
@@ -468,7 +475,7 @@ fn tolerance_of(meshes: &[Mesh], given: Option<f64>) -> CmdResult<(Vec<Option<f6
     }
     let (noise, by_noise) = default_tolerance(meshes);
     if !(by_noise.is_finite() && by_noise > 0.0) {
-        return Err(CmdError::Failed("no tolerance can be taken from the scans (no noise, no edges): give one".into()));
+        return Err(CmdError::failed(msg::mesh::NO_TOLERANCE_CAN_BE_TAKEN_FROM, []));
     }
     Ok((noise.into_iter().map(Some).collect(), by_noise, "noise"))
 }

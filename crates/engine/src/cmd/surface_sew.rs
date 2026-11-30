@@ -2,6 +2,7 @@
 //! `ngon: "patch"`, fitted surfaces, sheet bodies) sewn into one body along the edges that meet
 //! within a tolerance; a solid where they close (P9-O8).
 use super::{CmdError, CmdResult, CommandSpec, ObjRef};
+use crate::messages as msg;
 use crate::{Session, command};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -53,10 +54,13 @@ pub struct SewOut {
 /// The sheet of each object, each object once; a solid, a mesh or any other kind is refused.
 fn sheets(s: &Session, objects: &[ObjRef]) -> CmdResult<Vec<Arc<Brep>>> {
     if objects.is_empty() {
-        return Err(CmdError::Params("no surfaces to sew".into()));
+        return Err(CmdError::params(msg::surface::NO_SURFACES_TO_SEW, []));
     }
     if objects.len() > MAX_OBJECTS {
-        return Err(CmdError::Params(format!("{} objects to sew; at most {MAX_OBJECTS}", objects.len())));
+        return Err(CmdError::params(
+            msg::surface::OBJECTS_TO_SEW_AT_MOST,
+            [objects.len().to_string(), MAX_OBJECTS.to_string()],
+        ));
     }
     let mut seen = HashSet::with_capacity(objects.len());
     let mut out = Vec::with_capacity(objects.len());
@@ -69,12 +73,12 @@ fn sheets(s: &Session, objects: &[ObjRef]) -> CmdResult<Vec<Arc<Brep>>> {
             ObjectKind::Surface => s.doc.surface(id).map(|x| x.sheet.clone()),
             ObjectKind::Body => match s.doc.body(id) {
                 Some(b) if surfacecraft_io::step::is_sheet(&b.brep) => Some(b.brep.clone()),
-                Some(_) => return Err(CmdError::Params(format!("{id} is a solid; only sheets are sewn"))),
+                Some(_) => return Err(CmdError::params(msg::surface::IS_A_SOLID_ONLY_SHEETS_ARE, [id.to_string()])),
                 None => None,
             },
-            _ => return Err(CmdError::Params(format!("{id} is not a surface or sheet body"))),
+            _ => return Err(CmdError::params(msg::surface::IS_NOT_A_SURFACE_OR_SHEET, [id.to_string()])),
         };
-        out.push(sheet.ok_or_else(|| CmdError::Params(format!("no object {id}")))?);
+        out.push(sheet.ok_or_else(|| CmdError::params(msg::common::NO_OBJECT, [id.to_string()]))?);
     }
     Ok(out)
 }
@@ -83,7 +87,7 @@ fn sew_cmd(s: &mut Session, i: SewIn) -> CmdResult<SewOut> {
     let tolerance = i.tolerance.unwrap_or(DEFAULT_TOLERANCE_MM);
     let max = surfacecraft_kernel::sew::MAX_TOLERANCE_MM;
     if !(tolerance.is_finite() && tolerance > 0.0 && tolerance <= max) {
-        return Err(CmdError::Params(format!("tolerance must be above 0 and at most {max} mm")));
+        return Err(CmdError::params(msg::surface::TOLERANCE_MUST_BE_ABOVE_0_AND, [max.to_string()]));
     }
     let sheets = sheets(s, &i.objects)?;
     let refs: Vec<&Brep> = sheets.iter().map(|b| &**b).collect();
