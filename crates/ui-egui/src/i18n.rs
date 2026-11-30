@@ -3,6 +3,10 @@
 //! Lookup never blocks and never fails: a key missing in the chosen language falls back to
 //! English, and a key missing there too shows the key itself, so a gap in a catalogue is visible
 //! but never an error. The catalogues are embedded; a catalogue that does not parse is empty.
+mod errors;
+
+pub use errors::{Failure, error_text, failure_message, messages_en, messages_pl};
+
 use serde::{Deserialize, Serialize};
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -64,7 +68,9 @@ const PL_JSON: &str = include_str!("../assets/locales/pl.json");
 
 /// Polish texts of the engine's parameter descriptions, keyed by the English description.
 const HINTS_PL_JSON: &str = include_str!("../assets/locales/hints.pl.json");
-/// Polish templates of the engine's messages, keyed by the English template (`{}` placeholders).
+/// Polish templates of the engine's messages that have no code (free text of the kernel, notes,
+/// issues), keyed by the English template (`{}` placeholders). Messages with a code are in
+/// `messages.pl.json`, keyed by the code.
 const ERRORS_PL_JSON: &str = include_str!("../assets/locales/errors.pl.json");
 
 fn parse(json: &str) -> Catalog {
@@ -112,9 +118,20 @@ fn compile_templates(map: &Catalog) -> Vec<MessageTemplate> {
     out
 }
 
+/// The templates that match English text: those of `errors.pl.json` and, for text that comes
+/// without its code (a message inside another message, a log kept as text), the English text of
+/// every coded message with its Polish one.
 fn message_templates_pl() -> &'static Vec<MessageTemplate> {
     static TEMPLATES: OnceLock<Vec<MessageTemplate>> = OnceLock::new();
-    TEMPLATES.get_or_init(|| compile_templates(&parse(ERRORS_PL_JSON)))
+    TEMPLATES.get_or_init(|| {
+        let mut by_text = parse(ERRORS_PL_JSON);
+        for (code, english) in messages_en() {
+            if let Some(polish) = messages_pl().get(code) {
+                by_text.entry(english.clone()).or_insert_with(|| polish.clone());
+            }
+        }
+        compile_templates(&by_text)
+    })
 }
 
 /// The values `message` has where the template has placeholders; `None` when the message is not

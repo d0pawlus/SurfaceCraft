@@ -20,6 +20,7 @@ use crate::i18n::{t, tf};
 use crate::theme::Token;
 use serde_json::{Value, json};
 use std::sync::Arc;
+use surfacecraft_engine::messages::session as msg;
 use surfacecraft_engine::{EngineError, Job, JobPoll, Session, cmd};
 
 /// How often the UI looks whether the job is done, in seconds (it never waits for it).
@@ -83,7 +84,7 @@ impl SurfaceCraftApp {
     pub(crate) fn idle_session(&mut self) -> Result<&mut Session, EngineError> {
         if let Some(busy) = &self.busy {
             self.status = tf("status.busy", &[("name", &busy.name)]);
-            return Err(EngineError::Unavailable(format!("{} is running", busy.id)));
+            return Err(EngineError::unavailable(&msg::COMMAND_IS_RUNNING, [busy.id.to_string()]));
         }
         Ok(&mut self.session)
     }
@@ -118,7 +119,7 @@ impl SurfaceCraftApp {
                 }
             }
             Err(e) => {
-                let error = crate::i18n::engine_message(&e.to_string());
+                let error = crate::i18n::error_text(&e);
                 self.status = tf("status.failed", &[("name", &name), ("error", &error)]);
             }
         }
@@ -162,7 +163,7 @@ impl SurfaceCraftApp {
     pub(crate) fn launch(&mut self, id: &str, params: Value, after: After) -> bool {
         if let Some(busy) = &self.busy {
             self.status = tf("status.busy", &[("name", &busy.name)]);
-            self.finish(after, id, Err(EngineError::Unavailable(format!("{} is running", busy.id))));
+            self.finish(after, id, Err(EngineError::unavailable(&msg::COMMAND_IS_RUNNING, [busy.id.to_string()])));
             return false;
         }
         if !(self.background_jobs && cmd::is_heavy(id)) {
@@ -173,7 +174,7 @@ impl SurfaceCraftApp {
         }
         if self.still_finishing() {
             self.status = t("status.finishing").to_string();
-            let refused = EngineError::Unavailable("the cancelled command is still finishing".into());
+            let refused = EngineError::unavailable(&msg::CANCELLED_COMMAND_STILL_FINISHING, []);
             self.finish(after, id, Err(refused));
             return false;
         }
@@ -252,7 +253,7 @@ impl SurfaceCraftApp {
         }
         self.session.note_cancelled(&busy.id, Arc::unwrap_or_clone(busy.params));
         self.status = tf("status.cancelled", &[("name", &busy.name)]);
-        self.finish(busy.after, &busy.id, Err(EngineError::Failed(cmd::CANCELLED.into())));
+        self.finish(busy.after, &busy.id, Err(EngineError::Cancelled));
     }
 
     /// What the control that launched the command asked for.

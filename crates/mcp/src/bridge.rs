@@ -32,16 +32,22 @@ impl BridgeBackend {
         let id = self.next;
         self.next += 1;
         let msg = json!({"token": self.token, "id": id, "method": method, "params": params});
-        writeln!(self.stream, "{msg}").map_err(|e| json!({"kind": "failed", "message": e.to_string()}))?;
+        writeln!(self.stream, "{msg}").map_err(|e| failure(e.to_string()))?;
         let mut line = String::new();
-        self.reader.read_line(&mut line).map_err(|e| json!({"kind": "failed", "message": e.to_string()}))?;
-        let v: Value = serde_json::from_str(&line).map_err(|e| json!({"kind": "failed", "message": e.to_string()}))?;
+        self.reader.read_line(&mut line).map_err(|e| failure(e.to_string()))?;
+        let v: Value = serde_json::from_str(&line).map_err(|e| failure(e.to_string()))?;
         match (v.get("result"), v.get("error")) {
             (Some(r), _) => Ok(r.clone()),
-            (None, Some(e)) => Err(json!({"kind": "failed", "message": e})),
-            _ => Err(json!({"kind": "failed", "message": "malformed reply"})),
+            (None, Some(e)) => Err(failure(e)),
+            _ => Err(failure("malformed reply")),
         }
     }
+}
+
+/// A failure of the bridge itself (the app did not answer, or answered nonsense), in the schema
+/// of an engine failure: kind `failed`, the generic code `failed` and no values.
+fn failure(message: impl serde::Serialize) -> Value {
+    json!({"kind": "failed", "message": message, "code": "failed", "args": []})
 }
 
 impl Backend for BridgeBackend {
@@ -50,7 +56,7 @@ impl Backend for BridgeBackend {
         match (r.get("ok"), r.get("err")) {
             (Some(v), _) => Ok(v.clone()),
             (None, Some(e)) => Err(e.clone()),
-            _ => Err(json!({"kind": "failed", "message": "malformed reply"})),
+            _ => Err(failure("malformed reply")),
         }
     }
     fn screenshot(&mut self, w: u32, h: u32) -> Option<Vec<u8>> {
