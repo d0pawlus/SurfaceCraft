@@ -54,7 +54,7 @@ impl BridgeBackend {
         let v: Value = serde_json::from_str(&line).map_err(|e| failure(e.to_string()))?;
         match (v.get("result"), v.get("error")) {
             (Some(r), _) => Ok(r.clone()),
-            (None, Some(e)) => Err(failure(e)),
+            (None, Some(e)) => Err(failure(e.clone())),
             _ => Err(failure("malformed reply")),
         }
     }
@@ -62,8 +62,8 @@ impl BridgeBackend {
 
 /// A failure of the bridge itself (the app did not answer, or answered nonsense), in the schema
 /// of an engine failure: kind `failed`, the generic code `failed` and no values.
-fn failure(message: impl serde::Serialize) -> Value {
-    json!({"kind": "failed", "message": message, "code": "failed", "args": []})
+fn failure(message: impl Into<Value>) -> Value {
+    json!({"kind": "failed", "message": message.into(), "code": "failed", "args": []})
 }
 
 impl Backend for BridgeBackend {

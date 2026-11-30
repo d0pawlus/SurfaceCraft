@@ -109,7 +109,7 @@ fn a_cancelled_command_is_noted_in_the_log_only() {
     s.note_cancelled("region.auto_segment", json!({"mesh": "scan"}));
     let last = s.log.last().unwrap();
     assert_eq!((last.command.as_str(), last.ok), ("region.auto_segment", false));
-    assert_eq!(last.outcome, json!({"kind": "failed", "message": "cancelled"}));
+    assert_eq!(last.outcome, json!({"kind": "failed", "message": "cancelled", "code": "cancelled", "args": []}));
     assert_eq!(s.doc.summaries(), before);
     assert_eq!(s.history.undo_labels(), ["mesh.synth"]);
 }

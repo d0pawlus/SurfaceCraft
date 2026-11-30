@@ -85,7 +85,8 @@ impl LocalBackend {
 }
 
 fn err_value(e: &EngineError) -> Value {
-    serde_json::to_value(e).unwrap_or_else(|_| json!({"kind": "failed", "message": e.to_string()}))
+    serde_json::to_value(e)
+        .unwrap_or_else(|_| json!({"kind": "failed", "message": e.to_string(), "code": "failed", "args": []}))
 }
 
 impl Backend for LocalBackend {

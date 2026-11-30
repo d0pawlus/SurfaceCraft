@@ -119,7 +119,7 @@ impl SurfaceCraftApp {
                 }
             }
             Err(e) => {
-                let error = crate::i18n::error_text(&e);
+                let error = crate::i18n::error_text(e);
                 self.status = tf("status.failed", &[("name", &name), ("error", &error)]);
             }
         }
