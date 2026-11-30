@@ -17,6 +17,7 @@ pub mod cmd;
 pub mod display;
 pub mod error;
 pub mod job;
+pub mod json_lines;
 pub mod message;
 pub mod messages;
 pub mod replay;
