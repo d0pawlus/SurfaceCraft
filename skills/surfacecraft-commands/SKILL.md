@@ -19,8 +19,7 @@ description: Adding or changing a SurfaceCraft command, crate boundaries, the CL
   Polish interface translates by code from `messages.pl.json`. A new message needs its Polish text in
   `messages.pl.json`, its English one in `messages.en.json` and a row in `docs/error-codes.md` (the test
   `crates/ui-egui/tests/error_codes.rs` and `crates/engine/tests/error_codes.rs` fail otherwise). Free
-  text (`CmdError::Failed(String)`, `?` on a foreign error) still works and gets the generic code of its
-  kind; do not decide anything by `contains` or `starts_with` on a message: add a field or a code.
+  text (`CmdError::Failed(String)`, `?` on a foreign error) still works and gets the code `kernel_error` (template `{}`, the text as its one value), keeping its kind; do not decide anything by `contains` or `starts_with` on a message: add a field or a code.
 - Undoable commands are snapshotted by the engine and rolled back on error; do not snapshot yourself.
 - Objects are referenced by `ObjRef` (numeric id or name).
 - Front ends: the desktop/web UI calls `Session::execute` (toolbar, palette, menus); the CLI runs

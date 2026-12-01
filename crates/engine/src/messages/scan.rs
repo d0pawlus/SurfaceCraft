@@ -2,8 +2,8 @@
 use crate::message::Message;
 
 /// `min_share must be above 0 and at most 1`
-pub const MIN_SHARE_MUST_BE_ABOVE_0: Message =
-    Message::new("min_share_must_be_above_0", "min_share must be above 0 and at most 1");
+pub const MIN_SHARE_OUT_OF_RANGE: Message =
+    Message::new("min_share_out_of_range", "min_share must be above 0 and at most 1");
 
 /// Every message of this area.
-pub const ALL: &[Message] = &[MIN_SHARE_MUST_BE_ABOVE_0];
+pub const ALL: &[Message] = &[MIN_SHARE_OUT_OF_RANGE];

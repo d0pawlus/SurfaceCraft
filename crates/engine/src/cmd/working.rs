@@ -185,7 +185,7 @@ fn distance(s: &mut Session, i: DistanceIn) -> CmdResult<DistanceOut> {
     let copy = copy_of(s, id)?;
     let original = s.doc.mesh(id).map(|o| Arc::clone(&o.mesh)).ok_or_else(|| no_working(id))?;
     if copy.triangle_count() == 0 || original.triangle_count() == 0 {
-        return Err(CmdError::params(msg::working::MESH_THE_WORKING_COPY_AND_THE, [id.to_string()]));
+        return Err(CmdError::params(msg::working::WORKING_COPY_DISTANCE_NEEDS_TRIANGLES, [id.to_string()]));
     }
     let forward = measure(&copy, &original);
     let backward = measure(&original, &copy);

@@ -168,7 +168,7 @@ fn take_units_record(dir: &std::path::Path) -> CmdResult<Option<Vec<u8>>> {
     let size = match std::fs::metadata(&path) {
         Ok(meta) => meta.len(),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(CmdError::failed(msg::stream::CANNOT_READ_THE_UNITS_RECORD_OF, [e.to_string()])),
+        Err(e) => return Err(CmdError::failed(msg::stream::CANNOT_READ_UNITS_RECORD, [e.to_string()])),
     };
     if size > MAX_UNITS_RECORD {
         return Err(CmdError::failed(msg::stream::THE_UNITS_RECORD_OF_THE_STORE, []));
@@ -234,11 +234,17 @@ fn rejected_overwrite(dir: &std::path::Path, previous: Option<Vec<u8>>, error: C
     }
 }
 
-/// `error` with the text of `extra` appended to its message, keeping its kind.
+/// `error` with the text of `extra` appended to its message, keeping its class (the message
+/// `error_then_restore_failed` takes the two texts as its values).
 #[cfg(not(target_arch = "wasm32"))]
 fn appended(error: CmdError, extra: &CmdError) -> CmdError {
-    let extra = extra.text();
-    error.map_text(|m| format!("{m}; {extra}"))
+    let message = msg::stream::ERROR_THEN_RESTORE_FAILED;
+    let values = [error.text(), extra.text()];
+    match error.class() {
+        Some(super::Class::Params) => CmdError::params(message, values),
+        Some(super::Class::Unavailable) => CmdError::unavailable(message, values),
+        Some(super::Class::Failed) | None => CmdError::failed(message, values),
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -300,7 +306,7 @@ fn import_stream(s: &mut Session, i: ImportStreamIn) -> CmdResult<StoreOut> {
     use surfacecraft_io::stream::import::{StreamImportOptions, import_to_store};
     super::require_files(s)?;
     if i.path.is_empty() || i.store_dir.is_empty() {
-        return Err(CmdError::params(msg::stream::PATH_AND_STORE_DIR_MUST_NOT, []));
+        return Err(CmdError::params(msg::stream::PATH_AND_STORE_DIR_EMPTY, []));
     }
     let store = params_of(&i)?;
     let opts = StreamImportOptions {
@@ -361,7 +367,7 @@ fn store_info(s: &mut Session, i: StoreInfoIn) -> CmdResult<StoreOut> {
 
 #[cfg(target_arch = "wasm32")]
 fn store_info(_s: &mut Session, _i: StoreInfoIn) -> CmdResult<StoreOut> {
-    Err(CmdError::unavailable(msg::stream::CHUNK_STORES_NEED_FILES_WHICH_THE, []))
+    Err(CmdError::unavailable(msg::stream::CHUNK_STORES_NEED_FILES, []))
 }
 
 /// `mesh.import_stream` and `mesh.store_info`.

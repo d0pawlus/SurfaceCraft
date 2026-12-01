@@ -4,14 +4,11 @@
 //! channel) is
 //! `{"kind": …, "message": …, "code": …, "args": […]}`; see [`crate::messages`] for the codes.
 use crate::message::{Detail, Message};
+use crate::messages::session::KERNEL_ERROR as KERNEL_ERROR_MESSAGE;
 use serde::ser::SerializeMap;
 
-/// The code of a failure that has no code of its own, by kind.
-pub const CODE_FAILED: &str = "failed";
-/// The code of an `invalid_params` failure that has no code of its own.
-pub const CODE_INVALID_PARAMS: &str = "invalid_params";
-/// The code of an `unavailable` failure that has no code of its own.
-pub const CODE_UNAVAILABLE: &str = "unavailable";
+/// The code of a failure that has no code of its own (free text); its one value is the text.
+const KERNEL_ERROR: &str = KERNEL_ERROR_MESSAGE.code;
 
 /// An error from executing a command, as reported to every front end.
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
@@ -71,24 +68,27 @@ impl EngineError {
     }
 
     /// The stable code of this failure (`code`): the code of the message it was made from, or
-    /// for free text the generic code of its kind.
+    /// `kernel_error` for free text.
     #[must_use]
     pub fn code(&self) -> &str {
         match self {
             Self::UnknownCommand(_) => crate::messages::session::UNKNOWN_COMMAND.code,
-            Self::InvalidParams(d) => d.code().unwrap_or(CODE_INVALID_PARAMS),
-            Self::Failed(d) => d.code().unwrap_or(CODE_FAILED),
-            Self::Unavailable(d) => d.code().unwrap_or(CODE_UNAVAILABLE),
+            Self::InvalidParams(d) => d.code().unwrap_or(KERNEL_ERROR),
+            Self::Failed(d) => d.code().unwrap_or(KERNEL_ERROR),
+            Self::Unavailable(d) => d.code().unwrap_or(KERNEL_ERROR),
             Self::Internal(_) => crate::messages::session::INTERNAL.code,
             Self::Cancelled => crate::messages::session::CANCELLED.code,
         }
     }
 
-    /// The values of the message (`args`); empty for free text.
+    /// The values of the message (`args`); the text itself for free text (`kernel_error`).
     #[must_use]
     pub fn args(&self) -> Vec<String> {
         match self {
             Self::UnknownCommand(id) | Self::Internal(id) => vec![id.clone()],
+            Self::InvalidParams(d) | Self::Failed(d) | Self::Unavailable(d) if d.code().is_none() => {
+                vec![d.text().to_string()]
+            }
             Self::InvalidParams(d) | Self::Failed(d) | Self::Unavailable(d) => d.args().to_vec(),
             Self::Cancelled => Vec::new(),
         }

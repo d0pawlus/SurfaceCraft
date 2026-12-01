@@ -17,18 +17,16 @@ pub const FILES_UNAVAILABLE_WORKS_ON_DISK: Message = Message::new(
     "file paths are not available here; this command works on files on disk",
 );
 /// `give exactly one of 'path' or 'data'`
-pub const GIVE_EXACTLY_ONE_OF_PATH_OR: Message =
-    Message::new("give_exactly_one_of_path_or", "give exactly one of `path` or `data`");
+pub const GIVE_PATH_OR_DATA: Message = Message::new("give_path_or_data", "give exactly one of `path` or `data`");
 /// `give 'region' or 'mesh'`
 pub const GIVE_REGION_OR_MESH: Message = Message::new("give_region_or_mesh", "give `region` or `mesh`");
 /// `give 'region', or 'mesh' and 'triangles'`
 pub const GIVE_REGION_OR_MESH_AND_TRIANGLES: Message =
     Message::new("give_region_or_mesh_and_triangles", "give `region`, or `mesh` and `triangles`");
 /// `{} is a {}, not a {}`
-pub const IS_A_NOT_A: Message = Message::new("is_a_not_a", "{} is a {}, not a {}");
+pub const OBJECT_KIND_MISMATCH: Message = Message::new("object_kind_mismatch", "{} is a {}, not a {}");
 /// `min_within must be within 0..=1`
-pub const MIN_WITHIN_MUST_BE_WITHIN_0: Message =
-    Message::new("min_within_must_be_within_0", "min_within must be within 0..=1");
+pub const MIN_WITHIN_OUT_OF_RANGE: Message = Message::new("min_within_out_of_range", "min_within must be within 0..=1");
 /// `{} must be a positive number`
 pub const MUST_BE_A_POSITIVE_NUMBER: Message =
     Message::new("must_be_a_positive_number", "{} must be a positive number");
@@ -68,11 +66,11 @@ pub const ALL: &[Message] = &[
     FILES_UNAVAILABLE_ASK_DATA_INLINE,
     FILES_UNAVAILABLE_PASS_DATA_INLINE,
     FILES_UNAVAILABLE_WORKS_ON_DISK,
-    GIVE_EXACTLY_ONE_OF_PATH_OR,
+    GIVE_PATH_OR_DATA,
     GIVE_REGION_OR_MESH,
     GIVE_REGION_OR_MESH_AND_TRIANGLES,
-    IS_A_NOT_A,
-    MIN_WITHIN_MUST_BE_WITHIN_0,
+    OBJECT_KIND_MISMATCH,
+    MIN_WITHIN_OUT_OF_RANGE,
     MUST_BE_A_POSITIVE_NUMBER,
     NO_BODY,
     NO_MESH_GIVEN,

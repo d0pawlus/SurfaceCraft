@@ -182,9 +182,7 @@ fn pose_to_apply(r: &PairResult, choose: Option<usize>) -> CmdResult<(Shown, boo
     match (r.verdict, choose) {
         (PairVerdict::NoMatch, _) => Ok((Shown::best(r), false)),
         (PairVerdict::Unique, None | Some(0)) => Ok((Shown::best(r), true)),
-        (PairVerdict::Unique, Some(_)) => {
-            Err(CmdError::params(msg::align::CHOOSE_PICKS_AMONG_ALTERNATIVES_AND_THIS, []))
-        }
+        (PairVerdict::Unique, Some(_)) => Err(CmdError::params(msg::align::CHOOSE_ON_UNIQUE_VERDICT, [])),
         (PairVerdict::Ambiguous, None) => Ok((Shown::best(r), false)),
         (PairVerdict::Ambiguous, Some(0)) => Ok((Shown::best(r), true)),
         (PairVerdict::Ambiguous, Some(k)) => {

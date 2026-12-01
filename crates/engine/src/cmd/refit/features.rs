@@ -486,7 +486,7 @@ fn refit_params(s: &Session, features: &[ObjectId], fo: &FeatOpts, wanted: Optio
         return Err(CmdError::failed(msg::refit::THE_HISTORY_HAS_NO_NUMERIC_PARAMETERS, []));
     }
     if params.len() > 64 {
-        return Err(CmdError::params(msg::refit::PARAMETERS_NAME_AT_MOST_64_IN, [params.len().to_string()]));
+        return Err(CmdError::params(msg::refit::PARAMETER_NAME_TOO_LONG, [params.len().to_string()]));
     }
     Ok(params)
 }

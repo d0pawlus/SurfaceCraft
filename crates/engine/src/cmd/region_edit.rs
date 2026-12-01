@@ -79,7 +79,7 @@ pub(super) fn parts(s: &Session, id: ObjectId) -> CmdResult<(ObjectId, Arc<Vec<u
 /// Rings to add or remove: at least one, one by default.
 pub(super) fn rings_of(rings: Option<u32>) -> CmdResult<u32> {
     match rings.unwrap_or(1) {
-        0 => Err(CmdError::params(msg::region::RINGS_MUST_BE_AT_LEAST_1, [])),
+        0 => Err(CmdError::params(msg::region::RINGS_TOO_FEW, [])),
         n => Ok(n),
     }
 }
@@ -383,7 +383,7 @@ pub(super) fn sphere_tris(m: &Mesh, sp: &SphereSel) -> CmdResult<Vec<u32>> {
 pub(super) fn box_tris(m: &Mesh, b: &BoxSel) -> CmdResult<Vec<u32>> {
     let finite = b.min.iter().chain(b.max.iter()).all(|v| v.is_finite());
     if !finite || b.min.iter().zip(b.max.iter()).any(|(lo, hi)| lo > hi) {
-        return Err(CmdError::params(msg::region::A_BOX_NEEDS_FINITE_CORNERS_WITH, []));
+        return Err(CmdError::params(msg::region::BOX_CORNERS_INVALID, []));
     }
     let (lo, hi) = (b.min, b.max);
     Ok((0..m.triangle_count())

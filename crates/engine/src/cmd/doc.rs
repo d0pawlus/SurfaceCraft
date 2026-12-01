@@ -63,7 +63,7 @@ pub struct OpenOut {
 
 fn open(s: &mut Session, i: PathIn) -> CmdResult<OpenOut> {
     let bytes = read_file(s, &i.path)?;
-    let text = String::from_utf8(bytes).map_err(|_| CmdError::failed(msg::doc::PROJECT_FILE_IS_NOT_UTF_8, []))?;
+    let text = String::from_utf8(bytes).map_err(|_| CmdError::failed(msg::doc::PROJECT_FILE_NOT_UTF8, []))?;
     s.doc = format::from_json(&text).map_err(CmdError::Failed)?;
     s.history.clear();
     s.maps.clear();

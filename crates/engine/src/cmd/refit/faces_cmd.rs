@@ -24,7 +24,7 @@ fn face_opts(i: &RefitFacesIn) -> CmdResult<FaceOpts> {
     let max_distance = positive(i.max_distance, mc, "max_distance")?;
     let max_angle = positive(i.max_angle, 60.0, "max_angle")?;
     if max_angle >= 180.0 {
-        return Err(CmdError::params(msg::refit::MAX_ANGLE_MUST_BE_BELOW_180, []));
+        return Err(CmdError::params(msg::refit::MAX_ANGLE_OUT_OF_RANGE, []));
     }
     let min_move = positive(i.min_move, 0.002, "min_move")?;
     Ok(FaceOpts {
@@ -41,7 +41,7 @@ fn face_opts(i: &RefitFacesIn) -> CmdResult<FaceOpts> {
 /// Refuses a body that is made by a feature history.
 fn ensure_no_history(s: &Session, body: ObjectId) -> CmdResult<()> {
     if s.doc.features.iter().any(|f| f.body == body) {
-        return Err(CmdError::failed(msg::refit::THIS_BODY_IS_MADE_BY_A, []));
+        return Err(CmdError::failed(msg::refit::BODY_MADE_BY_FEATURE_HISTORY, []));
     }
     Ok(())
 }

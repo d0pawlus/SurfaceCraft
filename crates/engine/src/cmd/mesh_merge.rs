@@ -475,7 +475,7 @@ fn tolerance_of(meshes: &[Mesh], given: Option<f64>) -> CmdResult<(Vec<Option<f6
     }
     let (noise, by_noise) = default_tolerance(meshes);
     if !(by_noise.is_finite() && by_noise > 0.0) {
-        return Err(CmdError::failed(msg::mesh::NO_TOLERANCE_CAN_BE_TAKEN_FROM, []));
+        return Err(CmdError::failed(msg::mesh::NO_TOLERANCE_FROM_SCANS, []));
     }
     Ok((noise.into_iter().map(Some).collect(), by_noise, "noise"))
 }

@@ -230,7 +230,7 @@ fn planes(
         return Err(CmdError::params(msg::section::START_AND_STEP_MUST_BE_FINITE, []));
     }
     if count == 0 || count > MAX_LEVELS {
-        return Err(CmdError::params(msg::section::COUNT_MUST_BE_BETWEEN_1_AND, [MAX_LEVELS.to_string()]));
+        return Err(CmdError::params(msg::section::COUNT_OUT_OF_RANGE, [MAX_LEVELS.to_string()]));
     }
     if count > 1 && step == 0.0 {
         return Err(CmdError::params(msg::section::A_STACK_OF_MORE_THAN_ONE, []));

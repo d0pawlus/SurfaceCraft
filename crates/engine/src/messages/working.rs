@@ -8,11 +8,11 @@ pub const MESH_HAS_A_WORKING_COPY_ALREADY: Message =
 pub const MESH_HAS_NO_WORKING_COPY_START: Message =
     Message::new("mesh_has_no_working_copy_start", "mesh {} has no working copy; start one with mesh.working_begin");
 /// `mesh {}: the working copy and the original both need triangles to measure a distance`
-pub const MESH_THE_WORKING_COPY_AND_THE: Message = Message::new(
-    "mesh_the_working_copy_and_the",
+pub const WORKING_COPY_DISTANCE_NEEDS_TRIANGLES: Message = Message::new(
+    "working_copy_distance_needs_triangles",
     "mesh {}: the working copy and the original both need triangles to measure a distance",
 );
 
 /// Every message of this area.
 pub const ALL: &[Message] =
-    &[MESH_HAS_A_WORKING_COPY_ALREADY, MESH_HAS_NO_WORKING_COPY_START, MESH_THE_WORKING_COPY_AND_THE];
+    &[MESH_HAS_A_WORKING_COPY_ALREADY, MESH_HAS_NO_WORKING_COPY_START, WORKING_COPY_DISTANCE_NEEDS_TRIANGLES];

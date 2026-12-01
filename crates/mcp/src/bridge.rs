@@ -61,9 +61,10 @@ impl BridgeBackend {
 }
 
 /// A failure of the bridge itself (the app did not answer, or answered nonsense), in the schema
-/// of an engine failure: kind `failed`, the generic code `failed` and no values.
+/// of an engine failure: kind `failed`, the code `kernel_error` and the text as its one value.
 fn failure(message: impl Into<Value>) -> Value {
-    json!({"kind": "failed", "message": message.into(), "code": "failed", "args": []})
+    let message: Value = message.into();
+    json!({"kind": "failed", "message": message.clone(), "code": "kernel_error", "args": [message]})
 }
 
 impl Backend for BridgeBackend {

@@ -225,7 +225,7 @@ fn load(s: &Session, path: &Option<String>, data: &Option<String>, format: Optio
             (read_file(s, p)?, stem, ext)
         }
         (None, Some(d)) => (base64::decode(d).map_err(CmdError::Params)?, "mesh".to_string(), None),
-        _ => return Err(CmdError::params(msg::common::GIVE_EXACTLY_ONE_OF_PATH_OR, [])),
+        _ => return Err(CmdError::params(msg::common::GIVE_PATH_OR_DATA, [])),
     };
     let fmt = format
         .or(ext_fmt)
@@ -612,7 +612,7 @@ fn synth_cmd(s: &mut Session, i: SynthIn) -> CmdResult<MeshInfo> {
     let mut rng = Rng::new(i.seed.unwrap_or(1));
     if let Some(sigma) = i.noise {
         if !(sigma.is_finite() && sigma >= 0.0) {
-            return Err(CmdError::params(msg::mesh::NOISE_MUST_BE_0, []));
+            return Err(CmdError::params(msg::mesh::NOISE_NEGATIVE, []));
         }
         synth::add_noise(&mut m, sigma, &mut rng);
     }

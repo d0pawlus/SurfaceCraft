@@ -108,7 +108,7 @@ impl ConstraintIn {
         let c = self
             .constraint
             .with_dimension(v)
-            .ok_or_else(|| CmdError::params(msg::sketch::ONLY_A_LENGTH_DISTANCE_RADIUS_OR, []))?;
+            .ok_or_else(|| CmdError::params(msg::sketch::EXPRESSION_NOT_ALLOWED_HERE, []))?;
         Ok((c, Some(text.clone())))
     }
 }

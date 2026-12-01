@@ -181,7 +181,7 @@ pub(super) fn boolean(s: &mut Session, i: BooleanIn) -> CmdResult<FeatureOut> {
     let target = resolve_body(s, &i.body)?;
     let tool = resolve_body(s, &i.tool)?;
     if target == tool {
-        return Err(CmdError::params(msg::feature::A_BODY_CANNOT_BE_COMBINED_WITH, []));
+        return Err(CmdError::params(msg::feature::BODY_COMBINED_WITH_ITSELF, []));
     }
     push(s, "boolean", (FeatureOp::Boolean { target, tool, op: i.op }, BTreeMap::new()), Some(target), None)
 }

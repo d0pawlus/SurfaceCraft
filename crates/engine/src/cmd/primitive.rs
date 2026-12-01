@@ -128,7 +128,7 @@ fn fit_best(kind: Option<PrimitiveKind>, p: &[Point3], n: &[Vec3]) -> CmdResult<
         None => fit_auto(p, n).ok_or_else(|| CmdError::failed(msg::primitive::NO_PRIMITIVE_COULD_BE_FITTED, [])),
         Some(k) => {
             let f = fit(k, p, n)
-                .ok_or_else(|| CmdError::failed(msg::primitive::FAILED_TO_FIT_A_TO_THESE, [format!("{k:?}")]))?;
+                .ok_or_else(|| CmdError::failed(msg::primitive::PRIMITIVE_FIT_FAILED, [format!("{k:?}")]))?;
             Ok(AutoFit { best: f, candidates: Vec::new(), note: None })
         }
     }

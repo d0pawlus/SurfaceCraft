@@ -155,7 +155,7 @@ pub(super) fn resolve(s: &Session, sides: &[SideIn]) -> CmdResult<Vec<Resolved>>
                 let line = edges.polyline(id, &brep, e)?;
                 if line.len() < 2 {
                     return Err(CmdError::failed(
-                        msg::surface::SIDE_EDGE_OF_COULD_NOT_BE,
+                        msg::surface::SIDE_EDGE_NOT_SAMPLED,
                         [i.to_string(), e.to_string(), id.to_string()],
                     ));
                 }

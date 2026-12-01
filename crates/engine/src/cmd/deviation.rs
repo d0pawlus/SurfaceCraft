@@ -430,7 +430,7 @@ fn hotspots_cmd(s: &Session, i: HotspotsIn) -> CmdResult<HotspotsOut> {
     let maxd = positive(i.max_distance.unwrap_or(REACH), "max_distance")?;
     let min_area = i.min_area.unwrap_or(0.0);
     if !(min_area.is_finite() && min_area >= 0.0) {
-        return Err(CmdError::params(msg::deviation::MIN_AREA_MUST_BE_ZERO_OR, []));
+        return Err(CmdError::params(msg::deviation::MIN_AREA_NEGATIVE, []));
     }
     let limit = i.limit.unwrap_or(50);
     if limit > MAX_LIMIT {
@@ -480,10 +480,10 @@ fn at_cmd(s: &Session, i: AtIn) -> CmdResult<AtOut> {
     let values = &map.values;
     let mesh = s.doc.mesh(id).ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [id.to_string()]))?;
     if values.len() != mesh.mesh.vertex_count() {
-        return Err(CmdError::failed(msg::deviation::THE_DEVIATION_MAP_OF_DOES_NOT, [id.to_string()]));
+        return Err(CmdError::failed(msg::deviation::DEVIATION_MAP_MISMATCH, [id.to_string()]));
     }
     let corners = mesh.mesh.triangles.get(i.triangle as usize).ok_or_else(|| {
-        CmdError::params(msg::deviation::TRIANGLE_IS_NOT_ON, [i.triangle.to_string(), id.to_string()])
+        CmdError::params(msg::deviation::TRIANGLE_NOT_ON_OBJECT, [i.triangle.to_string(), id.to_string()])
     })?;
     let counted: Vec<f64> = corners
         .iter()

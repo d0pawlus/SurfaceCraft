@@ -186,11 +186,11 @@ fn settings(i: &WrapIn) -> CmdResult<Settings> {
     let tolerance = positive(i.tolerance.unwrap_or(TOLERANCE), "tolerance")?;
     let min_within = i.min_within.unwrap_or(MIN_WITHIN);
     if !(min_within.is_finite() && (0.0..=1.0).contains(&min_within)) {
-        return Err(CmdError::params(msg::common::MIN_WITHIN_MUST_BE_WITHIN_0, []));
+        return Err(CmdError::params(msg::common::MIN_WITHIN_OUT_OF_RANGE, []));
     }
     let crease_deg = i.crease_deg.unwrap_or(CREASE_DEG);
     if !(crease_deg.is_finite() && (1.0..=MAX_CREASE_DEG).contains(&crease_deg)) {
-        return Err(CmdError::params(msg::wrap::CREASE_DEG_MUST_BE_WITHIN_1, [MAX_CREASE_DEG.to_string()]));
+        return Err(CmdError::params(msg::wrap::CREASE_DEG_OUT_OF_RANGE, [MAX_CREASE_DEG.to_string()]));
     }
     let g1 = match i.continuity.as_deref() {
         Some("g1") => true,
@@ -199,7 +199,7 @@ fn settings(i: &WrapIn) -> CmdResult<Settings> {
     };
     let max_patches = i.max_patches.unwrap_or(MAX_PATCHES);
     if !(12..=PATCH_LIMIT).contains(&max_patches) {
-        return Err(CmdError::params(msg::wrap::MAX_PATCHES_MUST_BE_12, [PATCH_LIMIT.to_string()]));
+        return Err(CmdError::params(msg::wrap::MAX_PATCHES_BELOW_MINIMUM, [PATCH_LIMIT.to_string()]));
     }
     Ok(Settings { tolerance, min_within, refine: Refine::parse(i.refine.as_deref())?, max_patches, crease_deg, g1 })
 }

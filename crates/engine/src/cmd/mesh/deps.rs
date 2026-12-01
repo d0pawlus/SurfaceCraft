@@ -72,12 +72,12 @@ impl Dependents {
         }
         let names: Vec<String> =
             self.surfaces.iter().filter_map(|&id| doc.surface(id).map(|s| format!("{} ({id})", s.name))).collect();
-        Err(CmdError::params(msg::mesh::THE_SURFACES_WERE_FITTED_TO_THIS, [names.join(", ").to_string()]))
+        Err(CmdError::params(msg::mesh::SURFACES_BLOCK_RESCALE, [names.join(", ").to_string()]))
     }
 
     /// Scales every dependent about `o` by `f`.
     pub(super) fn rescale(&self, doc: &mut Document, o: &Vec3, f: f64) -> CmdResult<Rescaled> {
-        let too_big = || CmdError::params(msg::mesh::THE_SCALED_MESH_WOULD_NOT_BE, []);
+        let too_big = || CmdError::params(msg::mesh::SCALED_MESH_NOT_FINITE, []);
         let mut done = Rescaled::default();
         for r in doc.regions.iter_mut().filter(|r| self.regions.contains(&r.id)) {
             r.rms = r.rms.map(|v| v * f);

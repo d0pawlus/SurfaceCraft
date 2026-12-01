@@ -372,7 +372,7 @@ fn in_range(v: f64, (lo, hi): (f64, f64)) -> bool {
 fn settings(i: &FitIn) -> CmdResult<Settings> {
     let degree = i.degree.unwrap_or(3);
     if !(1..=5).contains(&degree) {
-        return Err(CmdError::params(msg::surface::DEGREE_MUST_BE_1_5, []));
+        return Err(CmdError::params(msg::surface::DEGREE_OUT_OF_RANGE, []));
     }
     let tol = i.tolerance.unwrap_or(0.2);
     if !(tol.is_finite() && tol > 0.0) {
@@ -380,15 +380,15 @@ fn settings(i: &FitIn) -> CmdResult<Settings> {
     }
     let outline_tol = i.outline_tolerance.unwrap_or(DEFAULT_OUTLINE_TOLERANCE);
     if !in_range(outline_tol, OUTLINE_TOLERANCE_RANGE) {
-        return Err(CmdError::params(msg::surface::OUTLINE_TOLERANCE_MUST_BE_BETWEEN_0, []));
+        return Err(CmdError::params(msg::surface::OUTLINE_TOLERANCE_OUT_OF_RANGE, []));
     }
     let angle = i.max_piece_angle.unwrap_or(DEFAULT_PIECE_ANGLE);
     if !in_range(angle, PIECE_ANGLE_RANGE) {
-        return Err(CmdError::params(msg::surface::MAX_PIECE_ANGLE_MUST_BE_BETWEEN, []));
+        return Err(CmdError::params(msg::surface::MAX_PIECE_ANGLE_OUT_OF_RANGE, []));
     }
     let max_pieces = i.max_pieces.unwrap_or(DEFAULT_MAX_PIECES);
     if !(1..=MAX_PIECES_LIMIT).contains(&max_pieces) {
-        return Err(CmdError::params(msg::surface::MAX_PIECES_MUST_BE_1, [MAX_PIECES_LIMIT.to_string()]));
+        return Err(CmdError::params(msg::surface::MAX_PIECES_OUT_OF_RANGE, [MAX_PIECES_LIMIT.to_string()]));
     }
     let split = i.split.unwrap_or(false);
     Ok(Settings { degree, tol, control: i.control, outline_tol, split, angle, max_pieces })

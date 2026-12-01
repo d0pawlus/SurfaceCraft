@@ -5,8 +5,7 @@ use crate::message::Message;
 pub const A_STACK_OF_MORE_THAN_ONE: Message =
     Message::new("a_stack_of_more_than_one", "a stack of more than one plane needs a non-zero step");
 /// `count must be between 1 and {}`
-pub const COUNT_MUST_BE_BETWEEN_1_AND: Message =
-    Message::new("count_must_be_between_1_and", "count must be between 1 and {}");
+pub const COUNT_OUT_OF_RANGE: Message = Message::new("count_out_of_range", "count must be between 1 and {}");
 /// `start and step must be finite (mm)`
 pub const START_AND_STEP_MUST_BE_FINITE: Message =
     Message::new("start_and_step_must_be_finite", "start and step must be finite (mm)");
@@ -20,7 +19,7 @@ pub const TOLERANCE_MUST_BE_ZERO_OR_POSITIVE: Message =
 /// Every message of this area.
 pub const ALL: &[Message] = &[
     A_STACK_OF_MORE_THAN_ONE,
-    COUNT_MUST_BE_BETWEEN_1_AND,
+    COUNT_OUT_OF_RANGE,
     START_AND_STEP_MUST_BE_FINITE,
     THE_PLANES_NEED_A_FINITE_ORIGIN,
     TOLERANCE_MUST_BE_ZERO_OR_POSITIVE,

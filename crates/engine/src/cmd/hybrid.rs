@@ -338,9 +338,8 @@ fn collect_items(
         let id = r.resolve(s, ObjectKind::Primitive)?;
         let o = s.doc.primitive(id).ok_or_else(|| CmdError::params(msg::common::NO_PRIMITIVE, [id.to_string()]))?;
         let prim = o.primitive.clone();
-        let rid = o
-            .region
-            .ok_or_else(|| CmdError::params(msg::hybrid::PRIMITIVE_HAS_NO_SOURCE_REGION_ITS, [id.to_string()]))?;
+        let rid =
+            o.region.ok_or_else(|| CmdError::params(msg::hybrid::PRIMITIVE_WITHOUT_SOURCE_REGION, [id.to_string()]))?;
         let reg = s.doc.region(rid).ok_or_else(|| CmdError::params(msg::common::NO_REGION_ID, [rid.to_string()]))?;
         match mesh {
             None => mesh = Some(reg.mesh),
@@ -510,7 +509,7 @@ fn square_deg(v: Option<f64>) -> CmdResult<f64> {
     if d.is_finite() && (0.0..=5.0).contains(&d) {
         Ok(d)
     } else {
-        Err(CmdError::params(msg::hybrid::SQUARE_PLANES_DEG_MUST_BE_BETWEEN, []))
+        Err(CmdError::params(msg::hybrid::SQUARE_PLANES_DEG_OUT_OF_RANGE, []))
     }
 }
 
@@ -620,7 +619,7 @@ fn trimmed(s: &mut Session, i: TrimIn, kind: ObjectKind) -> CmdResult<BodyOut> {
         hybrid::faces_on_spline(b, &surf, 1.0)?
     };
     let [face] = faces[..] else {
-        return Err(CmdError::failed(msg::hybrid::EXPECTED_EXACTLY_ONE_FACE_OF_THE, [faces.len().to_string()]));
+        return Err(CmdError::failed(msg::hybrid::FACE_COUNT_MISMATCH, [faces.len().to_string()]));
     };
     let sheet = hybrid::extract_face(b, face)?;
     let id = s.doc.add_body(i.name.as_deref().unwrap_or("trimmed face"), sheet);

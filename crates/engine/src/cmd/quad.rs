@@ -102,7 +102,7 @@ fn field_of(s: &Session, q: &QuadObject) -> CmdResult<HeightField> {
     let (_, p, _) = points_of(s, q.mesh, q.region)?;
     let [o, u, v, n] = q.frame;
     HeightField::in_frame(&p, Point3::from(o), Vec3::from(u), Vec3::from(v), Vec3::from(n))
-        .ok_or_else(|| CmdError::failed(msg::quad::THE_REGION_NO_LONGER_COVERS_THE, []))
+        .ok_or_else(|| CmdError::failed(msg::quad::REGION_NO_LONGER_COVERS_LAYOUT, []))
 }
 
 /// Recomputes the cage vertices on the scan (height field) for the current `nu × nv`.
@@ -111,7 +111,7 @@ fn rebuild(s: &mut Session, id: ObjectId) -> CmdResult<QuadInfo> {
     let field = field_of(s, &q)?;
     let g = field
         .grid(q.domain, q.nu + 1, q.nv + 1)
-        .ok_or_else(|| CmdError::failed(msg::quad::THE_HEIGHT_FIELD_COULD_NOT_BE, []))?;
+        .ok_or_else(|| CmdError::failed(msg::quad::HEIGHT_FIELD_NOT_EVALUATED, []))?;
     let verts: Vec<[f64; 3]> = g.into_iter().flatten().collect();
     if let Some(m) = s.doc.quad_mut(id) {
         m.vertices = verts;
@@ -194,7 +194,7 @@ fn create(s: &mut Session, i: CreateIn) -> CmdResult<QuadInfo> {
     };
     let target = i.target_quads.unwrap_or(64);
     if !(1..=MAX_QUADS * MAX_QUADS).contains(&target) {
-        return Err(CmdError::params(msg::quad::TARGET_QUADS_MUST_BE_1, [(MAX_QUADS * MAX_QUADS).to_string()]));
+        return Err(CmdError::params(msg::quad::TARGET_QUADS_OUT_OF_RANGE, [(MAX_QUADS * MAX_QUADS).to_string()]));
     }
     let (_, p, n) = points_of(s, mesh, region)?;
     let field = HeightField::new(&p, &n).ok_or_else(|| CmdError::failed(msg::quad::THE_REGION_IS_NOT_ONE_PATCH, []))?;
@@ -245,7 +245,7 @@ fn merge(s: &mut Session, i: QuadIn) -> CmdResult<QuadInfo> {
     }
     let q = s.doc.quad_mut(id).ok_or_else(|| CmdError::params(msg::quad::NO_QUAD_LAYOUT, [id.to_string()]))?;
     if q.nu < 2 || q.nv < 2 || q.nu % 2 != 0 || q.nv % 2 != 0 {
-        return Err(CmdError::params(msg::quad::MERGING_2_2_QUADS_NEEDS_AN, []));
+        return Err(CmdError::params(msg::quad::MERGE_NEEDS_EVEN_QUAD_COUNT, []));
     }
     q.nu /= 2;
     q.nv /= 2;
@@ -464,7 +464,7 @@ fn auto(s: &mut Session, i: AutoIn) -> CmdResult<AutoOut> {
             let d = [[u0 + du * ia as f64, u0 + du * ib as f64], [v0 + dv * ja as f64, v0 + dv * jb as f64]];
             let g = field
                 .grid(d, bu * SAMPLES_PER_QUAD + 1, bv * SAMPLES_PER_QUAD + 1)
-                .ok_or_else(|| CmdError::failed(msg::quad::THE_HEIGHT_FIELD_COULD_NOT_BE, []))?;
+                .ok_or_else(|| CmdError::failed(msg::quad::HEIGHT_FIELD_NOT_EVALUATED, []))?;
             let srf = fit_grid(&g, bu + degree, bv + degree, degree)?;
             let patches = decompose(&srf)?;
             let sheet = sheet_from_patches(&patches)?;

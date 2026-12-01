@@ -196,7 +196,7 @@ pub(crate) fn close_handles_cmd(s: &mut Session, i: CloseHandlesIn) -> CmdResult
     let tolerance = super::deviation::positive(i.tolerance.unwrap_or(TOLERANCE), "tolerance")?;
     let h = surfacecraft_geom::quality::edge_census(&scan).lengths.median;
     let Some(max_size) = size_of(i.max_size, h)? else {
-        return Err(CmdError::failed(msg::mesh::THE_MESH_HAS_NO_EDGES_TO, []));
+        return Err(CmdError::failed(msg::mesh::MESH_WITHOUT_EDGES, []));
     };
     let (before, _) = handle_estimate(&scan);
     let (mesh, rep) = close(&scan, max_size, tolerance, s)?;

@@ -291,22 +291,22 @@ fn settings(s: &Session, i: &ToSolidIn) -> CmdResult<Settings> {
     let tolerance = positive(i.tolerance.unwrap_or(TOLERANCE), "tolerance")?;
     let min_within = i.min_within.unwrap_or(MIN_WITHIN);
     if !(min_within.is_finite() && (0.0..=1.0).contains(&min_within)) {
-        return Err(CmdError::params(msg::common::MIN_WITHIN_MUST_BE_WITHIN_0, []));
+        return Err(CmdError::params(msg::common::MIN_WITHIN_OUT_OF_RANGE, []));
     }
     if i.thickness.is_some() && i.method == Method::Hybrid {
-        return Err(CmdError::params(msg::pipeline::THICKNESS_MAKES_A_SHELL_FROM_AN, []));
+        return Err(CmdError::params(msg::pipeline::THICKNESS_WITH_HYBRID, []));
     }
     if i.reuse_regions && i.method == Method::Freeform {
-        return Err(CmdError::params(msg::pipeline::REUSE_REGIONS_HAS_NO_MEANING_WITH, []));
+        return Err(CmdError::params(msg::pipeline::REUSE_REGIONS_WITH_FREEFORM, []));
     }
     if i.reuse_regions && s.doc.regions_of(scan).next().is_none() {
-        return Err(CmdError::params(msg::pipeline::REUSE_REGIONS_THE_SCAN_HAS_NO, []));
+        return Err(CmdError::params(msg::pipeline::REUSE_REGIONS_WITHOUT_REGIONS, []));
     }
     if let Some(m) = i.max_patches
         && !(freeform::MIN_PATCHES..=PATCH_LIMIT).contains(&m)
     {
         return Err(CmdError::params(
-            msg::pipeline::MAX_PATCHES_MUST_BE,
+            msg::pipeline::MAX_PATCHES_OUT_OF_RANGE,
             [(freeform::MIN_PATCHES).to_string(), PATCH_LIMIT.to_string()],
         ));
     }
@@ -341,10 +341,10 @@ fn handle_settings(i: &ToSolidIn) -> CmdResult<()> {
         };
     }
     if i.method == Method::Primitives || i.method == Method::Hybrid || i.reuse_regions {
-        return Err(CmdError::params(msg::pipeline::CLOSE_HANDLES_PREPARES_THE_SCAN_FOR, []));
+        return Err(CmdError::params(msg::pipeline::CLOSE_HANDLES_METHOD_MISMATCH, []));
     }
     if i.thickness.is_some() {
-        return Err(CmdError::params(msg::pipeline::CLOSE_HANDLES_IS_NOT_COMBINED_WITH, []));
+        return Err(CmdError::params(msg::pipeline::CLOSE_HANDLES_WITH_THICKNESS, []));
     }
     Ok(())
 }

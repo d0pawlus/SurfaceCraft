@@ -5,7 +5,7 @@ use crate::message::Message;
 pub const AT_MOST_SPHERES_AND_BOXES: Message =
     Message::new("at_most_spheres_and_boxes", "at most {} spheres and {} boxes");
 /// `degree must be 1..=5`
-pub const DEGREE_MUST_BE_1_5: Message = Message::new("degree_must_be_1_5", "degree must be 1..=5");
+pub const DEGREE_OUT_OF_RANGE: Message = Message::new("degree_out_of_range", "degree must be 1..=5");
 /// `edge {} of {} could not be sampled`
 pub const EDGE_OF_COULD_NOT_BE_SAMPLED: Message =
     Message::new("edge_of_could_not_be_sampled", "edge {} of {} could not be sampled");
@@ -32,16 +32,15 @@ pub const GIVE_REGION_OR_MESH_AND_OPTIONALLY: Message =
 pub const GIVE_REGION_OR_MESH_NOT_BOTH: Message =
     Message::new("give_region_or_mesh_not_both", "give `region` or `mesh`, not both");
 /// `{} is a solid; only sheets are sewn`
-pub const IS_A_SOLID_ONLY_SHEETS_ARE: Message =
-    Message::new("is_a_solid_only_sheets_are", "{} is a solid; only sheets are sewn");
+pub const SOLID_CANNOT_BE_SEWN: Message = Message::new("solid_cannot_be_sewn", "{} is a solid; only sheets are sewn");
 /// `{} is not a surface or sheet body`
 pub const IS_NOT_A_SURFACE_OR_SHEET: Message =
     Message::new("is_not_a_surface_or_sheet", "{} is not a surface or sheet body");
 /// `max_piece_angle must be between 10 and 80 degrees`
-pub const MAX_PIECE_ANGLE_MUST_BE_BETWEEN: Message =
-    Message::new("max_piece_angle_must_be_between", "max_piece_angle must be between 10 and 80 degrees");
+pub const MAX_PIECE_ANGLE_OUT_OF_RANGE: Message =
+    Message::new("max_piece_angle_out_of_range", "max_piece_angle must be between 10 and 80 degrees");
 /// `max_pieces must be 1..={}`
-pub const MAX_PIECES_MUST_BE_1: Message = Message::new("max_pieces_must_be_1", "max_pieces must be 1..={}");
+pub const MAX_PIECES_OUT_OF_RANGE: Message = Message::new("max_pieces_out_of_range", "max_pieces must be 1..={}");
 /// `no piece of the region could be fitted: {}`
 pub const NO_PIECE_OF_THE_REGION_COULD: Message =
     Message::new("no_piece_of_the_region_could", "no piece of the region could be fitted: {}");
@@ -55,11 +54,11 @@ pub const FIT_FAILED_WITH_NOTE: Message = Message::new("fit_failed_with_note", "
 /// `{} objects to sew; at most {}`
 pub const OBJECTS_TO_SEW_AT_MOST: Message = Message::new("objects_to_sew_at_most", "{} objects to sew; at most {}");
 /// `outline_tolerance must be between 0.001 and 10 mm`
-pub const OUTLINE_TOLERANCE_MUST_BE_BETWEEN_0: Message =
-    Message::new("outline_tolerance_must_be_between_0", "outline_tolerance must be between 0.001 and 10 mm");
+pub const OUTLINE_TOLERANCE_OUT_OF_RANGE: Message =
+    Message::new("outline_tolerance_out_of_range", "outline_tolerance must be between 0.001 and 10 mm");
 /// `side {}: edge {} of {} could not be sampled`
-pub const SIDE_EDGE_OF_COULD_NOT_BE: Message =
-    Message::new("side_edge_of_could_not_be", "side {}: edge {} of {} could not be sampled");
+pub const SIDE_EDGE_NOT_SAMPLED: Message =
+    Message::new("side_edge_not_sampled", "side {}: edge {} of {} could not be sampled");
 /// `the mesh has too many triangles`
 pub const THE_MESH_HAS_TOO_MANY_TRIANGLES: Message =
     Message::new("the_mesh_has_too_many_triangles", "the mesh has too many triangles");
@@ -74,21 +73,21 @@ pub const THE_SIDES_DO_NOT_CLOSE_SIDE: Message = Message::new(
     "the sides do not close: side {} ends {} mm from the nearest end of side {}, at ({}, {}, {}); gaps up to gap_tolerance = {} mm are closed",
 );
 /// `tolerance must be above 0 and at most {} mm`
-pub const TOLERANCE_MUST_BE_ABOVE_0_AND: Message =
-    Message::new("tolerance_must_be_above_0_and", "tolerance must be above 0 and at most {} mm");
+pub const TOLERANCE_OUT_OF_RANGE: Message =
+    Message::new("tolerance_out_of_range", "tolerance must be above 0 and at most {} mm");
 /// `too few points for a surface (need {}), after the exclusions`
 pub const TOO_FEW_POINTS_FOR_A_SURFACE: Message =
     Message::new("too_few_points_for_a_surface", "too few points for a surface (need {}), after the exclusions");
 /// `'triangles' goes with 'mesh', not with 'region'`
-pub const TRIANGLES_GOES_WITH_MESH_NOT_WITH: Message =
-    Message::new("triangles_goes_with_mesh_not_with", "`triangles` goes with `mesh`, not with `region`");
+pub const TRIANGLES_WITH_REGION: Message =
+    Message::new("triangles_with_region", "`triangles` goes with `mesh`, not with `region`");
 /// `'triangles' needs 'mesh'`
 pub const TRIANGLES_NEEDS_MESH: Message = Message::new("triangles_needs_mesh", "`triangles` needs `mesh`");
 
 /// Every message of this area.
 pub const ALL: &[Message] = &[
     AT_MOST_SPHERES_AND_BOXES,
-    DEGREE_MUST_BE_1_5,
+    DEGREE_OUT_OF_RANGE,
     EDGE_OF_COULD_NOT_BE_SAMPLED,
     EXCLUDE_BOXES_CORNERS_MUST_BE_FINITE,
     EXCLUDE_SPHERES_CENTRE_MUST_BE_FINITE,
@@ -96,22 +95,22 @@ pub const ALL: &[Message] = &[
     EXCLUDE_TRIANGLES_TRIANGLE_OUT_OF_RANGE,
     GIVE_REGION_OR_MESH_AND_OPTIONALLY,
     GIVE_REGION_OR_MESH_NOT_BOTH,
-    IS_A_SOLID_ONLY_SHEETS_ARE,
+    SOLID_CANNOT_BE_SEWN,
     IS_NOT_A_SURFACE_OR_SHEET,
-    MAX_PIECE_ANGLE_MUST_BE_BETWEEN,
-    MAX_PIECES_MUST_BE_1,
+    MAX_PIECE_ANGLE_OUT_OF_RANGE,
+    MAX_PIECES_OUT_OF_RANGE,
     NO_PIECE_OF_THE_REGION_COULD,
     NO_SURFACE_COULD_BE_FITTED,
     NO_SURFACES_TO_SEW,
     FIT_FAILED_WITH_NOTE,
     OBJECTS_TO_SEW_AT_MOST,
-    OUTLINE_TOLERANCE_MUST_BE_BETWEEN_0,
-    SIDE_EDGE_OF_COULD_NOT_BE,
+    OUTLINE_TOLERANCE_OUT_OF_RANGE,
+    SIDE_EDGE_NOT_SAMPLED,
     THE_MESH_HAS_TOO_MANY_TRIANGLES,
     REGION_NOT_SINGLE_PATCH_OVER_PLANE,
     THE_SIDES_DO_NOT_CLOSE_SIDE,
-    TOLERANCE_MUST_BE_ABOVE_0_AND,
+    TOLERANCE_OUT_OF_RANGE,
     TOO_FEW_POINTS_FOR_A_SURFACE,
-    TRIANGLES_GOES_WITH_MESH_NOT_WITH,
+    TRIANGLES_WITH_REGION,
     TRIANGLES_NEEDS_MESH,
 ];

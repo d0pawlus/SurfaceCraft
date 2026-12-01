@@ -9,8 +9,8 @@ pub const FACE_DOES_NOT_EXIST_FACES: Message =
 /// `face {} is listed twice`
 pub const FACE_IS_LISTED_TWICE: Message = Message::new("face_is_listed_twice", "face {} is listed twice");
 /// `max_angle must be below 180 degrees`
-pub const MAX_ANGLE_MUST_BE_BELOW_180: Message =
-    Message::new("max_angle_must_be_below_180", "max_angle must be below 180 degrees");
+pub const MAX_ANGLE_OUT_OF_RANGE: Message =
+    Message::new("max_angle_out_of_range", "max_angle must be below 180 degrees");
 /// `no parameter '{}'; available: {}`
 pub const NO_PARAMETER_AVAILABLE: Message = Message::new("no_parameter_available", "no parameter `{}`; available: {}");
 /// `no scan point lies within 'max_distance' of the body: is the scan aligned to it?`
@@ -22,8 +22,8 @@ pub const NO_SCAN_POINT_LIES_WITHIN_MAX: Message = Message::new(
 pub const ONLY_A_BODY_OF_ONE_SHELL: Message =
     Message::new("only_a_body_of_one_shell", "only a body of one shell is refitted (not several solids or cavities)");
 /// `{} parameters: name at most 64 in 'params'`
-pub const PARAMETERS_NAME_AT_MOST_64_IN: Message =
-    Message::new("parameters_name_at_most_64_in", "{} parameters: name at most 64 in `params`");
+pub const PARAMETER_NAME_TOO_LONG: Message =
+    Message::new("parameter_name_too_long", "{} parameters: name at most 64 in `params`");
 /// `'params' is empty: leave it out to refit every dimension`
 pub const PARAMS_IS_EMPTY_LEAVE_IT_OUT: Message =
     Message::new("params_is_empty_leave_it_out", "`params` is empty: leave it out to refit every dimension");
@@ -62,8 +62,8 @@ pub const THIS_BODY_HAS_NO_FEATURE_HISTORY: Message = Message::new(
     "this body has no feature history to refit; use body.refit_faces to move its faces",
 );
 /// `this body is made by a feature history (a replay would undo the edit): use body.refit_features`
-pub const THIS_BODY_IS_MADE_BY_A: Message = Message::new(
-    "this_body_is_made_by_a",
+pub const BODY_MADE_BY_FEATURE_HISTORY: Message = Message::new(
+    "body_made_by_feature_history",
     "this body is made by a feature history (a replay would undo the edit): use body.refit_features",
 );
 
@@ -72,11 +72,11 @@ pub const ALL: &[Message] = &[
     FACE_CANNOT_BE_REFITTED,
     FACE_DOES_NOT_EXIST_FACES,
     FACE_IS_LISTED_TWICE,
-    MAX_ANGLE_MUST_BE_BELOW_180,
+    MAX_ANGLE_OUT_OF_RANGE,
     NO_PARAMETER_AVAILABLE,
     NO_SCAN_POINT_LIES_WITHIN_MAX,
     ONLY_A_BODY_OF_ONE_SHELL,
-    PARAMETERS_NAME_AT_MOST_64_IN,
+    PARAMETER_NAME_TOO_LONG,
     PARAMS_IS_EMPTY_LEAVE_IT_OUT,
     THE_BODY_COULD_NOT_BE_MESHED,
     THE_HISTORY_DOES_NOT_REPLAY_INTO,
@@ -89,5 +89,5 @@ pub const ALL: &[Message] = &[
     THE_SCAN_HAS_NO_FINITE_POINTS,
     THE_SCAN_HAS_NO_POINTS,
     THIS_BODY_HAS_NO_FEATURE_HISTORY,
-    THIS_BODY_IS_MADE_BY_A,
+    BODY_MADE_BY_FEATURE_HISTORY,
 ];

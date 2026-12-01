@@ -72,7 +72,7 @@ pub(super) fn edited(
     let obj = v.as_object_mut().ok_or_else(|| CmdError::failed(msg::feature::THE_OPERATION_IS_NOT_AN_OBJECT, []))?;
     for (k, val) in set {
         if k == "kind" || !obj.contains_key(k) {
-            return Err(CmdError::params(msg::feature::IS_NOT_A_PARAMETER_OF_THIS, [k.to_string()]));
+            return Err(CmdError::params(msg::feature::NOT_A_FEATURE_PARAMETER, [k.to_string()]));
         }
         exprs.retain(|path, _| !belongs_to(path, k));
         let plain = extract(k, val, &mut exprs, &(&f.exprs, params))?;

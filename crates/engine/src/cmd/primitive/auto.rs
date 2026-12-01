@@ -171,15 +171,15 @@ fn simulate(
 /// Checks the angular and length tolerances and the noise sigma, in that order.
 fn check_tolerances(angle_tol: f64, length_tol: f64, noise_sigma: Option<f64>) -> CmdResult<()> {
     if !(angle_tol.is_finite() && (0.0..=20.0).contains(&angle_tol)) {
-        return Err(CmdError::params(msg::primitive::ANGLE_TOL_DEG_MUST_BE_WITHIN, []));
+        return Err(CmdError::params(msg::primitive::ANGLE_TOL_DEG_OUT_OF_RANGE, []));
     }
     if !(length_tol.is_finite() && length_tol >= 0.0) {
-        return Err(CmdError::params(msg::primitive::LENGTH_TOL_MUST_BE_0, []));
+        return Err(CmdError::params(msg::primitive::LENGTH_TOL_NEGATIVE, []));
     }
     if let Some(v) = noise_sigma
         && !(v.is_finite() && v >= 0.0)
     {
-        return Err(CmdError::params(msg::primitive::NOISE_SIGMA_MUST_BE_0, []));
+        return Err(CmdError::params(msg::primitive::NOISE_SIGMA_NEGATIVE, []));
     }
     Ok(())
 }

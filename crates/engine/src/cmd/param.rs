@@ -164,7 +164,7 @@ fn require_integrity(s: &Session) -> CmdResult<()> {
     if bad.is_empty() {
         return Ok(());
     }
-    Err(CmdError::params(msg::param::THE_DOCUMENT_HOLDS_EXPRESSIONS_THAT_DO, [bad.join(", ").to_string()]))
+    Err(CmdError::params(msg::param::THE_DOCUMENT_HOLDS_EXPRESSIONS_THAT_DO, [bad.join(", ")]))
 }
 
 fn delete(s: &mut Session, i: NameIn) -> CmdResult<DeleteOut> {
@@ -172,7 +172,7 @@ fn delete(s: &mut Session, i: NameIn) -> CmdResult<DeleteOut> {
     let users = users_of(&s.doc, &i.name);
     if !users.is_empty() {
         return Err(CmdError::params(
-            msg::param::PARAMETER_IS_USED_BY,
+            msg::param::PARAMETER_IN_USE,
             [i.name.to_string(), users_text(&users).to_string()],
         ));
     }

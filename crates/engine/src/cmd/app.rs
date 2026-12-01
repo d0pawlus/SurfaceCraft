@@ -78,7 +78,7 @@ pub struct DescribeOut {
 }
 
 fn describe(_s: &mut Session, i: DescribeIn) -> CmdResult<DescribeOut> {
-    let c = find(&i.id).ok_or_else(|| CmdError::params(msg::session::UNKNOWN_COMMAND, [i.id.to_string()]))?;
+    let c = find(&i.id).ok_or_else(|| CmdError::params(msg::app::NO_SUCH_COMMAND, [i.id.to_string()]))?;
     Ok(DescribeOut { command: info(c), input_schema: (c.input)(), output_schema: (c.output)() })
 }
 
@@ -163,7 +163,7 @@ fn read_guide(_s: &mut Session, i: GuideIn) -> CmdResult<GuideOut> {
     };
     let Some((id, md)) = GUIDES.iter().find(|(id, _)| *id == topic.as_str()) else {
         let ids: Vec<&str> = GUIDES.iter().map(|(id, _)| *id).collect();
-        return Err(CmdError::params(msg::app::NO_GUIDE_GUIDES, [topic.to_string(), ids.join(", ").to_string()]));
+        return Err(CmdError::params(msg::app::NO_GUIDE_GUIDES, [topic.to_string(), ids.join(", ")]));
     };
     let mut info = guide_info(id, md);
     info.markdown = Some((*md).to_string());

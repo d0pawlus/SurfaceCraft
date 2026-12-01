@@ -119,7 +119,7 @@ fn grow(s: &mut Session, i: GrowIn) -> CmdResult<RegionInfo> {
     check_tris(s, mesh, &i.triangles)?;
     let ang = i.max_angle_deg.unwrap_or(15.0);
     if !(ang.is_finite() && ang > 0.0 && ang < 180.0) {
-        return Err(CmdError::params(msg::region::MAX_ANGLE_DEG_MUST_BE_IN, []));
+        return Err(CmdError::params(msg::region::MAX_ANGLE_DEG_OUT_OF_RANGE, []));
     }
     let m = s
         .doc
@@ -191,7 +191,7 @@ pub(crate) fn auto_segment(s: &mut Session, i: AutoIn) -> CmdResult<RegionsOut> 
     let mesh = i.mesh.resolve(s, ObjectKind::Mesh)?;
     let o = &i.options;
     if !(o.tolerance.is_finite() && o.tolerance > 0.0) || !o.max_angle_deg.is_finite() {
-        return Err(CmdError::params(msg::region::TOLERANCE_MUST_BE_POSITIVE_AND_THE, []));
+        return Err(CmdError::params(msg::region::TOLERANCE_OR_ANGLE_INVALID, []));
     }
     let m = s
         .doc
@@ -243,7 +243,7 @@ fn merge(s: &mut Session, i: MergeIn) -> CmdResult<RegionInfo> {
     for id in &ids {
         let r = s.doc.region(*id).ok_or_else(|| CmdError::params(msg::common::NO_REGION_ID, [id.to_string()]))?;
         if r.mesh != mesh {
-            return Err(CmdError::params(msg::region::REGIONS_OF_DIFFERENT_MESHES_CANNOT_BE, []));
+            return Err(CmdError::params(msg::region::REGIONS_OF_DIFFERENT_MESHES_MERGE, []));
         }
         all.extend(r.triangles.iter().copied());
     }
@@ -377,7 +377,7 @@ pub struct ResegmentIn {
 fn resegment(s: &mut Session, i: ResegmentIn) -> CmdResult<RegionChangeOut> {
     let o = &i.options;
     if !(o.tolerance.is_finite() && o.tolerance > 0.0) || !o.max_angle_deg.is_finite() {
-        return Err(CmdError::params(msg::region::TOLERANCE_MUST_BE_POSITIVE_AND_THE, []));
+        return Err(CmdError::params(msg::region::TOLERANCE_OR_ANGLE_INVALID, []));
     }
     let mut ids: Vec<ObjectId> =
         i.regions.iter().map(|r| r.resolve(s, ObjectKind::Region)).collect::<CmdResult<_>>()?;

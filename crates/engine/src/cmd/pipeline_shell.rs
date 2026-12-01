@@ -101,7 +101,7 @@ pub(super) fn check(i: &ToSolidIn) -> CmdResult<()> {
         return Err(CmdError::params(msg::pipeline::THICKNESS_MUST_BE_A_FINITE_NUMBER, []));
     }
     if i.method == Method::Primitives {
-        return Err(CmdError::params(msg::pipeline::THICKNESS_SHELL_MEANING_PRIMITIVES, []));
+        return Err(CmdError::params(msg::pipeline::THICKNESS_WITH_PRIMITIVES, []));
     }
     if i.reuse_regions {
         return Err(CmdError::params(msg::pipeline::THICKNESS_HAS_NO_MEANING_WITH_REUSE, []));

@@ -103,3 +103,31 @@ fn a_wrong_count_of_values_never_panics_the_translation() {
     let many = Failure { args: vec!["1".into(), "2".into(), "3".into()], ..f };
     assert!(many.text(Lang::Pl).contains('1'));
 }
+
+#[test]
+fn free_text_with_the_code_kernel_error_is_translated_through_the_older_templates() {
+    let outcome = json!({"kind": "failed", "message": "no mesh 5", "code": "kernel_error", "args": ["no mesh 5"]});
+    assert_eq!(failure_message(&outcome), "no mesh 5");
+    let shown = polish(|| failure_message(&outcome));
+    assert!(shown.contains('5') && !shown.contains("no mesh"), "{shown}");
+    let unknown = json!({"kind": "failed", "message": "the solver went astray", "code": "kernel_error", "args": ["the solver went astray"]});
+    assert_eq!(polish(|| failure_message(&unknown)), "the solver went astray");
+}
+
+#[test]
+fn values_that_are_not_strings_keep_their_place_and_data_values_are_not_translated() {
+    let outcome = json!({"kind": "failed", "message": "x", "code": "no_mesh_id", "args": [7, "b"]});
+    let f = Failure::from_json(&outcome).expect("a failure");
+    assert_eq!(f.args, ["7".to_string(), "b".to_string()]);
+    // a name that happens to read like an engine message is shown as it is
+    let named = json!({"kind": "invalid_params", "message": "x", "code": "no_mesh_id", "args": ["no mesh 5"]});
+    let shown = polish(|| failure_message(&named));
+    assert!(shown.contains("no mesh 5"), "{shown}");
+}
+
+#[test]
+fn an_error_followed_by_a_failed_restore_keeps_both_texts_and_its_code() {
+    let outcome = json!({"kind": "failed", "message": "a; b", "code": "error_then_restore_failed", "args": ["a", "b"]});
+    assert_eq!(failure_message(&outcome), "a; b");
+    assert_eq!(polish(|| failure_message(&outcome)), "a; b");
+}

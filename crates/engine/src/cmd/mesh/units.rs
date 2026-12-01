@@ -95,7 +95,7 @@ pub struct SetUnitsOut {
 }
 
 fn too_big() -> CmdError {
-    CmdError::params(msg::mesh::THE_CONVERTED_MESH_WOULD_NOT_BE, [])
+    CmdError::params(msg::mesh::CONVERTED_MESH_NOT_FINITE, [])
 }
 
 /// Refuses what cannot be converted: a mesh sized from a length, and a document with objects a

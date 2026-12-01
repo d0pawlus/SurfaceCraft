@@ -53,7 +53,7 @@ pub(super) fn resolve_scan(s: &Session, i: &PatchIn) -> CmdResult<Option<Scan>> 
         (Some(_), Some(_)) => return Err(CmdError::params(msg::surface::GIVE_REGION_OR_MESH_NOT_BOTH, [])),
         (Some(r), None) => {
             if i.triangles.is_some() {
-                return Err(CmdError::params(msg::surface::TRIANGLES_GOES_WITH_MESH_NOT_WITH, []));
+                return Err(CmdError::params(msg::surface::TRIANGLES_WITH_REGION, []));
             }
             let rid = r.resolve(s, ObjectKind::Region)?;
             let reg =

@@ -6,6 +6,8 @@ pub const CANCELLED: Message = Message::new("cancelled", "cancelled");
 /// `the cancelled command is still finishing`
 pub const CANCELLED_COMMAND_STILL_FINISHING: Message =
     Message::new("cancelled_command_still_finishing", "the cancelled command is still finishing");
+/// `{}`: free text (an error of the kernel or a library, a message that has no code of its own)
+pub const KERNEL_ERROR: Message = Message::new("kernel_error", "{}");
 /// `{} is running`
 pub const COMMAND_IS_RUNNING: Message = Message::new("command_is_running", "{} is running");
 /// `{} does not change the document`
@@ -33,6 +35,7 @@ pub const UNKNOWN_COMMAND: Message = Message::new("unknown_command", "unknown co
 
 /// Every message of this area.
 pub const ALL: &[Message] = &[
+    KERNEL_ERROR,
     CANCELLED,
     CANCELLED_COMMAND_STILL_FINISHING,
     COMMAND_IS_RUNNING,

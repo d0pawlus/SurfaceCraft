@@ -105,14 +105,18 @@ fn retopo_source(s: &Session, i: &RetopoIn) -> CmdResult<(ObjectId, Option<Objec
 /// A sweep count of the input: default 40, at most 500.
 fn sweeps_in(v: Option<usize>, what: &str) -> CmdResult<usize> {
     let v = v.unwrap_or(40);
-    if (1..=500).contains(&v) { Ok(v) } else { Err(CmdError::params(msg::quad::MUST_BE_1_500, [what.to_string()])) }
+    if (1..=500).contains(&v) {
+        Ok(v)
+    } else {
+        Err(CmdError::params(msg::quad::VALUE_OUT_OF_RANGE_1_500, [what.to_string()]))
+    }
 }
 
 /// The retopology options of the input, with the defaults and limits of `quad.retopo`.
 fn retopo_options(i: &RetopoIn) -> CmdResult<RetopoOptions> {
     let target = i.target_quads.unwrap_or(100);
     if !(8..=20_000).contains(&target) {
-        return Err(CmdError::params(msg::quad::TARGET_QUADS_MUST_BE_8_20000, []));
+        return Err(CmdError::params(msg::quad::TARGET_QUADS_OUT_OF_RANGE_8_20000, []));
     }
     Ok(RetopoOptions {
         target_faces: target,

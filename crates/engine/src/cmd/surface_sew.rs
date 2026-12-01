@@ -73,7 +73,7 @@ fn sheets(s: &Session, objects: &[ObjRef]) -> CmdResult<Vec<Arc<Brep>>> {
             ObjectKind::Surface => s.doc.surface(id).map(|x| x.sheet.clone()),
             ObjectKind::Body => match s.doc.body(id) {
                 Some(b) if surfacecraft_io::step::is_sheet(&b.brep) => Some(b.brep.clone()),
-                Some(_) => return Err(CmdError::params(msg::surface::IS_A_SOLID_ONLY_SHEETS_ARE, [id.to_string()])),
+                Some(_) => return Err(CmdError::params(msg::surface::SOLID_CANNOT_BE_SEWN, [id.to_string()])),
                 None => None,
             },
             _ => return Err(CmdError::params(msg::surface::IS_NOT_A_SURFACE_OR_SHEET, [id.to_string()])),
@@ -87,7 +87,7 @@ fn sew_cmd(s: &mut Session, i: SewIn) -> CmdResult<SewOut> {
     let tolerance = i.tolerance.unwrap_or(DEFAULT_TOLERANCE_MM);
     let max = surfacecraft_kernel::sew::MAX_TOLERANCE_MM;
     if !(tolerance.is_finite() && tolerance > 0.0 && tolerance <= max) {
-        return Err(CmdError::params(msg::surface::TOLERANCE_MUST_BE_ABOVE_0_AND, [max.to_string()]));
+        return Err(CmdError::params(msg::surface::TOLERANCE_OUT_OF_RANGE, [max.to_string()]));
     }
     let sheets = sheets(s, &i.objects)?;
     let refs: Vec<&Brep> = sheets.iter().map(|b| &**b).collect();

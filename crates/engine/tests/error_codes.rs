@@ -3,7 +3,6 @@
 //! `docs/error-codes.md` lists exactly the codes the engine has.
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use surfacecraft_engine::error::{CODE_FAILED, CODE_INVALID_PARAMS, CODE_UNAVAILABLE};
 use surfacecraft_engine::message::catalogue;
 use surfacecraft_engine::{EngineError, Session, registry};
 
@@ -32,11 +31,6 @@ fn every_message_has_a_snake_case_code_and_a_template_of_its_own() {
         if let Some(other) = templates.insert(m.template, m.code) {
             panic!("the text {:?} has two codes: `{other}` and `{}`", m.template, m.code);
         }
-        assert!(
-            ![CODE_FAILED, CODE_INVALID_PARAMS, CODE_UNAVAILABLE].contains(&m.code),
-            "`{}` is the generic code of a kind",
-            m.code
-        );
     }
 }
 
@@ -58,7 +52,6 @@ fn documented() -> BTreeMap<String, String> {
 #[test]
 fn the_documentation_lists_exactly_the_codes_the_engine_has() {
     let rows = documented();
-    let generic = [CODE_FAILED, CODE_INVALID_PARAMS, CODE_UNAVAILABLE];
     let mut missing = Vec::new();
     for m in catalogue() {
         match rows.get(m.code) {
@@ -71,7 +64,7 @@ fn the_documentation_lists_exactly_the_codes_the_engine_has() {
     }
     let known: Vec<&str> = catalogue().iter().map(|m| m.code).collect();
     for code in rows.keys() {
-        if !known.contains(&code.as_str()) && !generic.contains(&code.as_str()) {
+        if !known.contains(&code.as_str()) {
             missing.push(format!("{code} is documented but the engine has no such code"));
         }
     }
@@ -88,8 +81,8 @@ fn a_failure_serialises_with_kind_message_code_and_args() {
     );
     let params = serde_json::to_value(s.execute("body.box", json!({"size": "x"})).unwrap_err()).unwrap();
     assert_eq!(params["kind"], "invalid_params");
-    assert_eq!(params["code"], CODE_INVALID_PARAMS, "free text has the generic code of its kind");
-    assert_eq!(params["args"], json!([]));
+    assert_eq!(params["code"], "kernel_error", "free text has the one code for it");
+    assert_eq!(params["args"], json!([params["message"].clone()]), "its text is its one value");
     let undo = serde_json::to_value(s.execute("edit.undo", Value::Null).unwrap_err()).unwrap();
     assert_eq!(undo["kind"], "unavailable");
     assert_eq!(undo["message"], "nothing to undo");
@@ -155,9 +148,9 @@ fn every_failure_a_command_gives_is_well_formed() {
                 .iter()
                 .map(|a| a.as_str().unwrap_or_default().to_string())
                 .collect();
-            if [CODE_FAILED, CODE_INVALID_PARAMS, CODE_UNAVAILABLE].contains(&code) {
+            if code == "kernel_error" {
                 generic += 1;
-                assert!(args.is_empty(), "{} {p}: free text with values: {v}", spec.id);
+                assert_eq!(args, [message], "{} {p}: free text is its own value: {v}", spec.id);
                 continue;
             }
             let Some(&holes) = known.get(code) else {
@@ -173,4 +166,166 @@ fn every_failure_a_command_gives_is_well_formed() {
         }
     }
     assert!(coded >= 10, "the probes reached {coded} coded failures ({generic} generic)");
+}
+
+// ---- the sites in the source: arity and the lists --------------------------------------------
+
+use std::path::{Path, PathBuf};
+
+fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            rust_files(&path, out);
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            out.push(path);
+        }
+    }
+}
+
+fn crate_sources(krate: &str) -> Vec<(PathBuf, String)> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(krate).join("src");
+    let mut files = Vec::new();
+    rust_files(&root, &mut files);
+    files.sort();
+    files.into_iter().filter_map(|p| std::fs::read_to_string(&p).ok().map(|t| (p, t))).collect()
+}
+
+/// The index just past the string or char literal that starts at `i` (a lifetime is one char).
+fn skip_literal(s: &[u8], i: usize) -> usize {
+    match s.get(i) {
+        Some(b'"') => {
+            let mut k = i + 1;
+            while let Some(&c) = s.get(k) {
+                match c {
+                    b'\\' => k += 2,
+                    b'"' => return k + 1,
+                    _ => k += 1,
+                }
+            }
+            s.len()
+        }
+        Some(b'\'') if s.get(i + 2) == Some(&b'\'') => i + 3,
+        Some(b'\'') if s.get(i + 1) == Some(&b'\\') => {
+            s[i + 2..].iter().position(|&c| c == b'\'').map_or(s.len(), |p| i + 3 + p)
+        }
+        _ => i + 1,
+    }
+}
+
+/// The number of top-level values in the bracket list that opens at `open` (`s[open] == '['`).
+fn values_in(s: &[u8], open: usize) -> Option<usize> {
+    let (mut depth, mut commas, mut any, mut i) = (0usize, 0usize, false, open);
+    while i < s.len() {
+        match s[i] {
+            b'"' | b'\'' => {
+                any |= depth == 1;
+                i = skip_literal(s, i);
+                continue;
+            }
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b'}' => depth = depth.checked_sub(1)?,
+            b']' => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return Some(if any { commas + 1 } else { commas });
+                }
+            }
+            b',' if depth == 1 => {
+                commas += 1;
+                any = false;
+            }
+            c if depth >= 1 && !c.is_ascii_whitespace() => any = true,
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+/// The constants of the messages files: name, template and whether the file's `ALL` lists it.
+fn declared() -> Vec<(String, String, bool)> {
+    let mut out = Vec::new();
+    for (path, text) in crate_sources("engine") {
+        if !path.components().any(|c| c.as_os_str() == "messages") || path.ends_with("mod.rs") {
+            continue;
+        }
+        let all_at = text.find("pub const ALL").unwrap_or(text.len());
+        let mut rest = text.as_str();
+        while let Some(at) = rest.find("pub const ") {
+            rest = &rest[at + "pub const ".len()..];
+            let name: String =
+                rest.chars().take_while(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == '_').collect();
+            if name == "ALL" || !rest[name.len()..].trim_start().starts_with(": Message") {
+                continue;
+            }
+            let call = rest.find("Message::new(").map(|p| &rest[p..]).unwrap_or_default();
+            // the template itself may hold escaped quotes: the code is the safe key
+            let code = call.split('"').nth(1).unwrap_or_default();
+            let template =
+                catalogue().iter().find(|m| m.code == code).map(|m| m.template.to_string()).unwrap_or_default();
+            let listed = text[all_at..].split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).any(|w| w == name);
+            out.push((name, template, listed));
+        }
+    }
+    out
+}
+
+#[test]
+fn every_declared_message_is_in_the_all_list_of_its_file() {
+    let all = declared();
+    assert!(all.len() > 100, "the declarations were read: {}", all.len());
+    let unlisted: Vec<&str> = all.iter().filter(|(_, _, listed)| !listed).map(|(n, _, _)| n.as_str()).collect();
+    assert!(unlisted.is_empty(), "declared but not in `ALL`: {unlisted:?}");
+    assert_eq!(all.len(), catalogue().len(), "the declarations and the catalogue agree");
+}
+
+/// Every site that builds a failure from a message gives as many values as its template has
+/// placeholders (the text would silently lose or gain a hole otherwise).
+#[test]
+fn every_site_gives_as_many_values_as_the_template_has_placeholders() {
+    let holes: BTreeMap<String, usize> = declared().into_iter().map(|(n, t, _)| (n, t.matches("{}").count())).collect();
+    let mut checked = 0usize;
+    let mut wrong = Vec::new();
+    for krate in ["engine", "ui-egui"] {
+        for (path, text) in crate_sources(krate) {
+            let bytes = text.as_bytes();
+            let mut from = 0;
+            while let Some(at) = text[from..].find("msg::") {
+                let start = from + at;
+                from = start + 5;
+                let path_text: String =
+                    text[start..].chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == ':').collect();
+                let Some(name) = path_text.rsplit("::").next().filter(|n| holes.contains_key(*n)) else { continue };
+                let after = start + path_text.len();
+                let tail = text[after..].trim_start();
+                let Some(tail) = tail.strip_prefix(',') else { continue };
+                let open = text.len() - tail.trim_start().len();
+                if bytes.get(open) != Some(&b'[') {
+                    continue;
+                }
+                checked += 1;
+                match values_in(bytes, open) {
+                    Some(n) if n == holes[name] => {}
+                    got => wrong.push(format!(
+                        "{}: {name} takes {} values, the site gives {got:?}",
+                        path.display(),
+                        holes[name]
+                    )),
+                }
+            }
+        }
+    }
+    assert!(checked > 100, "the sites were read: {checked}");
+    assert!(wrong.is_empty(), "wrong number of values:\n{}", wrong.join("\n"));
+}
+
+#[test]
+fn the_value_counter_reads_lists_with_nested_commas_and_strings() {
+    let s = br#"[a.to_string(), format!("{}, {}", x, y), v.join(", "), c(',', 1)]"#;
+    assert_eq!(values_in(s, 0), Some(4));
+    assert_eq!(values_in(b"[]", 0), Some(0));
+    assert_eq!(values_in(b"[ one ]", 0), Some(1));
+    assert_eq!(values_in(b"[a, b,]", 0), Some(2));
 }

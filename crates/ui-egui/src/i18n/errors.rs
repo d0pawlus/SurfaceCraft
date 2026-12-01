@@ -19,6 +19,9 @@ const MESSAGES_PL_JSON: &str = include_str!("../../assets/locales/messages.pl.js
 /// English templates of the engine's messages, keyed by message code (the engine's own texts).
 const MESSAGES_EN_JSON: &str = include_str!("../../assets/locales/messages.en.json");
 
+/// The codes whose values are messages of the engine (free text, or two messages in a row).
+const MESSAGE_VALUES: [&str; 2] = ["kernel_error", "error_then_restore_failed"];
+
 /// How a nested failure value (an argument that is itself an engine message) is translated, at most.
 const MAX_ARG_DEPTH: u8 = 3;
 
@@ -71,7 +74,7 @@ impl Failure {
         let args = outcome
             .get("args")
             .and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
+            .map(|a| a.iter().map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_string)).collect())
             .unwrap_or_default();
         Some(Self { kind, message, code, args })
     }
@@ -124,7 +127,11 @@ impl Failure {
         let by_code = self.message_code().and_then(|c| messages_pl().get(c));
         match by_code {
             Some(template) => {
-                let args: Vec<String> = self.values().iter().map(|a| translate_arg(a)).collect();
+                // only the values that are themselves engine messages go through the English-text
+                // templates; names, numbers and paths are data and stay as they are
+                let carries_messages = MESSAGE_VALUES.contains(&self.message_code().unwrap_or_default());
+                let args: Vec<String> =
+                    self.values().iter().map(|a| if carries_messages { translate_arg(a) } else { a.clone() }).collect();
                 fill(template, &args)
             }
             None => translate_message(message_templates_pl(), &self.message, 0).unwrap_or_else(english),

@@ -19,7 +19,8 @@ are pull requests in <https://github.com/d0pawlus/SurfaceCraft>.
   `docs/error-codes.md`. The Polish interface translates failures by code (`messages.pl.json`), and
   tests keep every code, both locales and the documentation in step. Cancelled commands report the code
   `cancelled` (kind `failed`, as before); `body.from_regions` faces have `skipped`, regions left out by
-  `scan.to_solid` have `reason_code`, and skipped attempts have `code`.
+  `scan.to_solid` have `reason_code`, and skipped attempts have `code`. Free text (errors of the kernel and libraries) has the one code
+  `kernel_error`, with the text as its only value.
 
 ## [0.4.0] - 2026-12-01
 

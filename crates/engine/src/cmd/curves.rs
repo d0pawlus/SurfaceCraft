@@ -269,7 +269,7 @@ fn prepare(s: &Session, i: &FromCurvesIn) -> CmdResult<Prepared> {
         None => (0..m.triangle_count() as u32).collect(),
     };
     if tris.len() < 20 {
-        return Err(CmdError::params(msg::curves::TOO_FEW_TRIANGLES_NEED_20, []));
+        return Err(CmdError::params(msg::curves::TOO_FEW_TRIANGLES, []));
     }
     let mode = match i.ngon {
         NgonIn::Split => NgonMode::Split,

@@ -179,7 +179,7 @@ fn target_mesh(s: &mut Session, r: &ObjRef) -> CmdResult<Arc<Mesh>> {
             .ok_or_else(|| CmdError::params(msg::common::NO_SURFACE, [id.to_string()])),
         ObjectKind::Quad => Ok(Arc::new(s.doc.quad(id).map(|q| q.display_mesh()).unwrap_or_default())),
         ObjectKind::Region | ObjectKind::Sketch | ObjectKind::Feature => {
-            Err(CmdError::params(msg::align::IS_NOT_GEOMETRY_TO_ALIGN_TO, [id.to_string()]))
+            Err(CmdError::params(msg::align::NOT_ALIGNMENT_TARGET, [id.to_string()]))
         }
     }
 }
@@ -195,13 +195,13 @@ fn selection(
 ) -> CmdResult<Option<Vec<u32>>> {
     let tris: Vec<u32> = match (region, triangles) {
         (None, None) => return Ok(None),
-        (Some(_), Some(_)) => return Err(CmdError::params(msg::align::GIVE_EITHER_REGION_OR_TRIANGLES_NOT, [])),
+        (Some(_), Some(_)) => return Err(CmdError::params(msg::align::GIVE_REGION_OR_TRIANGLES, [])),
         (Some(r), None) => {
             let rid = r.resolve(s, ObjectKind::Region)?;
             let reg =
                 s.doc.region(rid).ok_or_else(|| CmdError::params(msg::common::NO_REGION_ID, [rid.to_string()]))?;
             if reg.mesh != mesh {
-                return Err(CmdError::params(msg::align::REGION_IS_NOT_A_REGION_OF, [rid.to_string()]));
+                return Err(CmdError::params(msg::align::REGION_NOT_OF_MOVED_OBJECT, [rid.to_string()]));
             }
             (*reg.triangles).clone()
         }
@@ -211,7 +211,7 @@ fn selection(
         return Err(CmdError::params(msg::align::THE_MARKED_PART_HAS_NO_TRIANGLES, []));
     }
     if let Some(t) = tris.iter().find(|&&t| t as usize >= count) {
-        return Err(CmdError::params(msg::align::TRIANGLE_IS_OUT_OF_RANGE_THE, [t.to_string(), count.to_string()]));
+        return Err(CmdError::params(msg::align::TRIANGLE_OUT_OF_RANGE_FOR_OBJECT, [t.to_string(), count.to_string()]));
     }
     Ok(Some(tris))
 }
@@ -234,7 +234,7 @@ fn icp_cmd(s: &mut Session, i: IcpIn) -> CmdResult<IcpOut> {
     let whole: &Mesh = &source;
     let fit_on: &Mesh = part.as_ref().unwrap_or(whole);
     if local && fit_on.vertex_count() < 6 {
-        return Err(CmdError::params(msg::align::THE_MARKED_PART_HAS_POINTS_AT, [fit_on.vertex_count().to_string()]));
+        return Err(CmdError::params(msg::align::MARKED_PART_TOO_FEW_POINTS, [fit_on.vertex_count().to_string()]));
     }
     let bvh = Bvh::build(&target);
     let rep = match icp_cancellable(fit_on, &bvh, &Transform::identity(), &i.options, &s.cancel) {
@@ -253,7 +253,7 @@ fn icp_cmd(s: &mut Session, i: IcpIn) -> CmdResult<IcpOut> {
     }
     let identity = Transform::identity();
     let measure = |pts: &[Point3], t: &Transform| {
-        rms_to_surface(&bvh, pts, t).ok_or_else(|| CmdError::failed(msg::align::THERE_IS_NOTHING_TO_MEASURE_THE, []))
+        rms_to_surface(&bvh, pts, t).ok_or_else(|| CmdError::failed(msg::align::NOTHING_TO_MEASURE, []))
     };
     let rms_before_whole = measure(&whole.positions[..], &identity)?;
     let rms_after_whole = measure(&whole.positions[..], &rep.transform)?;
@@ -306,7 +306,7 @@ fn resolve_datum(s: &Session, d: &DatumIn, default_mesh: ObjectId) -> CmdResult<
             let orient: Vec3 =
                 (0..sub.triangle_count()).filter_map(|t| sub.face_normal(t).map(|n| n * sub.face_area(t))).sum();
             let f = surfacecraft_fit::plane::fit_plane(&sub.positions, Some(&orient))
-                .ok_or_else(|| CmdError::params(msg::align::THE_TRIANGLES_DO_NOT_DEFINE_A, []))?;
+                .ok_or_else(|| CmdError::params(msg::align::TRIANGLES_NOT_A_PLANE, []))?;
             Ok(Datum::Plane { point: f.point.into(), normal: f.normal.into() })
         }
     }

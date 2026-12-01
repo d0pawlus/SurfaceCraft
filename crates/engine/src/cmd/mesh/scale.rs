@@ -58,7 +58,7 @@ fn finite3(v: [f64; 3]) -> CmdResult<Vec3> {
     if surfacecraft_geom::finite_vec(&v) {
         Ok(v)
     } else {
-        Err(CmdError::params(msg::mesh::THE_POINTS_AND_THE_ORIGIN_MUST, []))
+        Err(CmdError::params(msg::mesh::POINTS_AND_ORIGIN_NOT_FINITE, []))
     }
 }
 
@@ -67,7 +67,7 @@ pub(super) fn scale_from_length(s: &mut Session, i: ScaleIn) -> CmdResult<ScaleO
     let (from, to) = (finite3(i.from)?, finite3(i.to)?);
     let measured = (to - from).norm();
     if !(measured >= MIN_DISTANCE) {
-        return Err(CmdError::params(msg::mesh::THE_TWO_POINTS_COINCIDE_THEY_MUST, []));
+        return Err(CmdError::params(msg::mesh::POINTS_COINCIDE, []));
     }
     if !(i.length.is_finite() && i.length > 0.0) {
         return Err(CmdError::params(msg::mesh::LENGTH_MUST_BE_A_POSITIVE_NUMBER, []));
@@ -84,7 +84,7 @@ pub(super) fn scale_from_length(s: &mut Session, i: ScaleIn) -> CmdResult<ScaleO
         Some(o) => finite3(o)?,
         None => obj.mesh.centroid().coords,
     };
-    let too_big = || CmdError::params(msg::mesh::THE_SCALED_MESH_WOULD_NOT_BE, []);
+    let too_big = || CmdError::params(msg::mesh::SCALED_MESH_NOT_FINITE, []);
     let scaled = scaled_mesh(&obj.mesh, &origin, factor).ok_or_else(too_big)?;
     let working =
         obj.working.as_ref().map(|w| scaled_mesh(&w.mesh, &origin, factor).ok_or_else(too_big)).transpose()?;

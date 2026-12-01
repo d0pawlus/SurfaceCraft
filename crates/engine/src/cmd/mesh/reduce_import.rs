@@ -48,7 +48,7 @@ pub(crate) type ReducedMesh = (Mesh, ReducedOut);
 pub(crate) fn limit_hint(e: &IoError, reduce_to: Option<usize>) -> CmdError {
     match e {
         IoError::Limit(m) if reduce_to.is_none() => CmdError::failed(
-            msg::mesh::IMPORT_IT_WITH_REDUCE_TO_AT,
+            msg::mesh::IMPORT_TOO_LARGE_USE_REDUCE_TO,
             [m.to_string(), (read_limits().max_triangles).to_string()],
         ),
         other => CmdError::Failed(other.to_string()),
@@ -61,7 +61,7 @@ pub(crate) fn check_target(target: usize) -> CmdResult<()> {
     if (MIN_REDUCE_TO..=max).contains(&target) {
         Ok(())
     } else {
-        Err(CmdError::params(msg::mesh::REDUCE_TO_MUST_BE_BETWEEN_AND, [MIN_REDUCE_TO.to_string(), max.to_string()]))
+        Err(CmdError::params(msg::mesh::REDUCE_TO_OUT_OF_RANGE, [MIN_REDUCE_TO.to_string(), max.to_string()]))
     }
 }
 

@@ -106,7 +106,7 @@ pub(super) fn split_conformed(layout: &QuadMesh, scan: &ScanSurface, outline: &O
 pub(in crate::cmd::quad) fn check_layout(q: &QuadObject) -> CmdResult<()> {
     let n = q.vertices.len();
     if q.normals.len() != n || q.faces.iter().flatten().any(|&i| i as usize >= n) {
-        return Err(CmdError::failed(msg::quad::THE_LAYOUT_IS_INCONSISTENT_NORMALS_OR, []));
+        return Err(CmdError::failed(msg::quad::LAYOUT_INCONSISTENT, []));
     }
     if q.vertices.iter().flatten().chain(q.normals.iter().flatten()).any(|v| !v.is_finite()) {
         return Err(CmdError::failed(msg::quad::THE_LAYOUT_HAS_NON_FINITE_COORDINATES, []));

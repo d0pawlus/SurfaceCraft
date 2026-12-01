@@ -134,7 +134,7 @@ fn plane(p: &PlaneIn) -> CmdResult<SketchPlane> {
         }
         _ => None,
     };
-    pl.filter(SketchPlane::is_valid).ok_or_else(|| CmdError::params(msg::sketch::PLANE_NEEDS_NORMAL_OR_X_AND, []))
+    pl.filter(SketchPlane::is_valid).ok_or_else(|| CmdError::params(msg::sketch::PLANE_DEFINITION_INVALID, []))
 }
 
 /// Create parameters.
@@ -381,7 +381,7 @@ fn from_section(s: &mut Session, i: SectionIn) -> CmdResult<SketchOut> {
         .ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [mesh.to_string()]))?;
     let pl = SketchPlane::from_normal(i.origin, i.normal)
         .filter(SketchPlane::is_valid)
-        .ok_or_else(|| CmdError::params(msg::sketch::SECTION_PLANE_MUST_BE_FINITE_WITH, []))?;
+        .ok_or_else(|| CmdError::params(msg::sketch::SECTION_PLANE_INVALID, []))?;
     let tol = i.tolerance.unwrap_or(0.05);
     if !(tol.is_finite() && tol > 0.0) {
         return Err(CmdError::params(msg::common::TOLERANCE_MUST_BE_POSITIVE, []));
@@ -392,11 +392,11 @@ fn from_section(s: &mut Session, i: SectionIn) -> CmdResult<SketchOut> {
     let best = polys
         .iter()
         .max_by(|a, b| (a.closed, len(a)).partial_cmp(&(b.closed, len(b))).unwrap_or(std::cmp::Ordering::Equal))
-        .ok_or_else(|| CmdError::failed(msg::sketch::THE_PLANE_DOES_NOT_CUT_THE, []))?;
+        .ok_or_else(|| CmdError::failed(msg::sketch::PLANE_MISSES_MESH, []))?;
     let pts2: Vec<[f64; 2]> = best.points.iter().map(|p| pl.to_2d(p)).collect();
     let sk = fit_polyline(pl, &pts2, best.closed, tol);
     if sk.entities.is_empty() {
-        return Err(CmdError::failed(msg::sketch::NO_LINES_OR_ARCS_COULD_BE, []));
+        return Err(CmdError::failed(msg::sketch::NO_LINES_OR_ARCS_FITTED, []));
     }
     let id = s.doc.add_sketch(i.name.as_deref().unwrap_or("section"), sk);
     resolve(s, id)
@@ -463,10 +463,10 @@ fn fit_chains_cmd(s: &mut Session, i: FitChainsIn) -> CmdResult<FitChainsOut> {
         .ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [mesh.to_string()]))?;
     let pl = SketchPlane::from_normal(i.origin, i.normal)
         .filter(SketchPlane::is_valid)
-        .ok_or_else(|| CmdError::params(msg::sketch::SECTION_PLANE_MUST_BE_FINITE_WITH, []))?;
+        .ok_or_else(|| CmdError::params(msg::sketch::SECTION_PLANE_INVALID, []))?;
     let sigma = i.noise_sigma.unwrap_or(0.0);
     if !(sigma.is_finite() && (0.0..=1e6).contains(&sigma)) {
-        return Err(CmdError::params(msg::sketch::NOISE_SIGMA_MUST_BE_FINITE_AND, []));
+        return Err(CmdError::params(msg::sketch::NOISE_SIGMA_INVALID, []));
     }
     let tol = i.tolerance.unwrap_or_else(|| ChainOptions::tolerance_for_noise(sigma));
     if !(tol.is_finite() && tol > 0.0 && tol <= 1e6) {
@@ -474,11 +474,11 @@ fn fit_chains_cmd(s: &mut Session, i: FitChainsIn) -> CmdResult<FitChainsOut> {
     }
     let angle = i.angle_tolerance_degrees.unwrap_or(1.0);
     if !(angle.is_finite() && angle > 0.0 && angle <= 20.0) {
-        return Err(CmdError::params(msg::sketch::ANGLE_TOLERANCE_DEGREES_MUST_BE_IN, []));
+        return Err(CmdError::params(msg::sketch::ANGLE_TOLERANCE_DEGREES_OUT_OF_RANGE, []));
     }
     let polys = section(&m, &Point3::from(i.origin), &Vec3::from(i.normal));
     if polys.is_empty() {
-        return Err(CmdError::failed(msg::sketch::THE_PLANE_DOES_NOT_CUT_THE, []));
+        return Err(CmdError::failed(msg::sketch::PLANE_MISSES_MESH, []));
     }
     let len = |p: &surfacecraft_geom::section::Polyline| p.points.windows(2).map(|w| (w[1] - w[0]).norm()).sum::<f64>();
     let mut order: Vec<(bool, f64, usize)> = polys.iter().enumerate().map(|(k, p)| (p.closed, len(p), k)).collect();

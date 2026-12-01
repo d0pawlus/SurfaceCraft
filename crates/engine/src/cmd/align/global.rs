@@ -212,7 +212,7 @@ fn resolve_all(s: &Session, i: &GlobalIn) -> CmdResult<(Vec<ObjectId>, usize, Ve
             let id = f.resolve(s, ObjectKind::Mesh)?;
             ids.iter()
                 .position(|x| *x == id)
-                .ok_or_else(|| CmdError::params(msg::align::THE_FIXED_MESH_IS_NOT_IN, [id.to_string()]))?
+                .ok_or_else(|| CmdError::params(msg::align::FIXED_MESH_NOT_IN_OBJECTS, [id.to_string()]))?
         }
     };
     let mut accepted = Vec::new();
@@ -221,7 +221,7 @@ fn resolve_all(s: &Session, i: &GlobalIn) -> CmdResult<(Vec<ObjectId>, usize, Ve
         let k = ids
             .iter()
             .position(|x| *x == id)
-            .ok_or_else(|| CmdError::params(msg::align::ACCEPT_WEAK_NAMES_MESH_WHICH_IS, [id.to_string()]))?;
+            .ok_or_else(|| CmdError::params(msg::align::ACCEPT_WEAK_MESH_NOT_IN_OBJECTS, [id.to_string()]))?;
         if k == fixed {
             return Err(CmdError::params(msg::align::ACCEPT_WEAK_NAMES_MESH_THE_FIXED, [id.to_string()]));
         }
@@ -280,7 +280,7 @@ fn move_placed(
     accepted: &[usize],
 ) -> CmdResult<(Applied, Vec<AcceptedScan>)> {
     if r.scans.iter().any(|x| !finite(&x.pose.to_rows())) {
-        return Err(CmdError::params(msg::align::THE_RELAXATION_GAVE_A_POSE_THAT, []));
+        return Err(CmdError::params(msg::align::RELAXATION_POSE_NOT_FINITE, []));
     }
     let (moving, report) = plan(r, accepted);
     let mut done = Applied { moved: Vec::new(), left: Vec::new() };

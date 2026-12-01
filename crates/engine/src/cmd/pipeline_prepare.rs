@@ -51,7 +51,7 @@ impl Components {
             Some(Components::Word(w)) if w == "all" => Ok(None),
             Some(Components::Word(w)) if w == "largest" => Ok(Some(1)),
             Some(Components::Count(n)) if *n >= 1 => Ok(Some((*n).min(MAX_COMPONENTS))),
-            Some(_) => Err(CmdError::params(msg::pipeline::COMPONENTS_MUST_BE_LARGEST_ALL_OR, [])),
+            Some(_) => Err(CmdError::params(msg::pipeline::COMPONENTS_INVALID, [])),
         }
     }
 }
@@ -133,7 +133,7 @@ fn part_share_of(i: &ToSolidIn) -> CmdResult<f64> {
     if v.is_finite() && (0.0..=1.0).contains(&v) {
         Ok(v)
     } else {
-        Err(CmdError::params(msg::pipeline::PART_SHARE_MUST_BE_WITHIN_0, []))
+        Err(CmdError::params(msg::pipeline::PART_SHARE_OUT_OF_RANGE, []))
     }
 }
 
@@ -248,7 +248,7 @@ static FAIL_NAME: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None)
 #[cfg(test)]
 fn fail_hook(part_in: &ToSolidIn) -> CmdResult<()> {
     let hit = FAIL_NAME.lock().ok().is_some_and(|g| g.is_some() && *g == part_in.name);
-    if hit { Err(CmdError::failed(msg::pipeline::THE_TEST_MADE_THIS_PART_FAIL, [])) } else { Ok(()) }
+    if hit { Err(CmdError::Failed("the test made this part fail".into())) } else { Ok(()) }
 }
 
 #[cfg(test)]

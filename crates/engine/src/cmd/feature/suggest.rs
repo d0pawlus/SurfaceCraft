@@ -128,19 +128,19 @@ pub(super) fn suggest_axis(s: &mut Session, i: SuggestAxisIn) -> CmdResult<Sugge
     if let Some(pl) = surfacecraft_fit::primitive::fit(PrimitiveKind::Plane, &p, &n)
         && pl.rms <= floor * 1.2 + 1e-9
     {
-        return Err(CmdError::failed(msg::feature::THE_SCAN_IS_PLANAR_IT_HAS, []));
+        return Err(CmdError::failed(msg::feature::SCAN_IS_PLANAR, []));
     }
     // the simplest surface within 20 % of the best residual wins (a barely tapered cone is a cylinder)
     let best = fits
         .into_iter()
         .find(|f| f.rms <= floor * 1.2 + 1e-9)
-        .ok_or_else(|| CmdError::failed(msg::feature::NO_SURFACE_OF_REVOLUTION_FITS_THESE, []))?;
+        .ok_or_else(|| CmdError::failed(msg::feature::NO_REVOLUTION_SURFACE_FITS, []))?;
     let (origin, dir, surface, radius) = match best.primitive {
         Primitive::Cylinder { point, axis, radius } => (point, axis, "cylinder", radius),
         Primitive::Cone { apex, axis, .. } => (apex, axis, "cone", 0.0),
         Primitive::Torus { center, axis, major_radius, .. } => (center, axis, "torus", major_radius),
         Primitive::Sphere { center, radius } => (center, [0.0, 0.0, 1.0], "sphere", radius),
-        Primitive::Plane { .. } => return Err(CmdError::failed(msg::feature::THE_SCAN_IS_PLANAR_IT_HAS, [])),
+        Primitive::Plane { .. } => return Err(CmdError::failed(msg::feature::SCAN_IS_PLANAR, [])),
     };
     Ok(SuggestAxisOut {
         axis_origin: origin,
@@ -215,7 +215,7 @@ pub(super) fn suggest_draft(s: &mut Session, i: SuggestDraftIn) -> CmdResult<Sug
             points: c.count,
         });
     }
-    let pl = plane.ok_or_else(|| CmdError::failed(msg::feature::NO_PLANE_OR_CONE_FITS_THESE, []))?;
+    let pl = plane.ok_or_else(|| CmdError::failed(msg::feature::NO_PLANE_OR_CONE_FITS, []))?;
     let Primitive::Plane { normal, .. } = pl.primitive else {
         return Err(CmdError::failed(msg::feature::NO_PLANE_GIVEN, []));
     };

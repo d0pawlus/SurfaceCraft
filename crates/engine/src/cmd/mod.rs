@@ -112,18 +112,14 @@ impl CmdError {
         }
     }
 
-    /// The same error with `note` made from its words (a coded error becomes free text, as its
-    /// words are no longer the message of its code).
+    /// The class of this error; `None` for a cancelled command.
     #[must_use]
-    pub fn map_text(self, note: impl FnOnce(&str) -> String) -> Self {
+    pub fn class(&self) -> Option<Class> {
         match self {
-            Self::Params(m) => Self::Params(note(&m)),
-            Self::Failed(m) => Self::Failed(note(&m)),
-            Self::Unavailable(m) => Self::Unavailable(note(&m)),
-            Self::Coded(Class::Params, d) => Self::Params(note(d.text())),
-            Self::Coded(Class::Failed, d) => Self::Failed(note(d.text())),
-            Self::Coded(Class::Unavailable, d) => Self::Unavailable(note(d.text())),
-            Self::Cancelled => Self::Cancelled,
+            Self::Params(_) | Self::Coded(Class::Params, _) => Some(Class::Params),
+            Self::Failed(_) | Self::Coded(Class::Failed, _) => Some(Class::Failed),
+            Self::Unavailable(_) | Self::Coded(Class::Unavailable, _) => Some(Class::Unavailable),
+            Self::Cancelled => None,
         }
     }
 }
@@ -378,9 +374,10 @@ impl ObjRef {
         };
         match found {
             Some((id, k)) if k == kind => Ok(id),
-            Some((id, k)) => {
-                Err(CmdError::params(msg::common::IS_A_NOT_A, [id.to_string(), format!("{k:?}"), format!("{kind:?}")]))
-            }
+            Some((id, k)) => Err(CmdError::params(
+                msg::common::OBJECT_KIND_MISMATCH,
+                [id.to_string(), format!("{k:?}"), format!("{kind:?}")],
+            )),
             None => Err(CmdError::params(msg::common::NO_OBJECT, [format!("{self:?}")])),
         }
     }

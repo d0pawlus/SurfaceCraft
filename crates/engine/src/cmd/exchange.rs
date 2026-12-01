@@ -126,7 +126,7 @@ fn import_step(s: &mut Session, i: ImportIn) -> CmdResult<ImportOut> {
     let bytes = match (&i.path, &i.data) {
         (Some(p), None) => read_file(s, p)?,
         (None, Some(d)) => base64::decode(d).map_err(CmdError::Params)?,
-        _ => return Err(CmdError::params(msg::common::GIVE_EXACTLY_ONE_OF_PATH_OR, [])),
+        _ => return Err(CmdError::params(msg::common::GIVE_PATH_OR_DATA, [])),
     };
     let surfacecraft_kernel::step::Imported { bodies: recs, refused } =
         surfacecraft_kernel::step::import_report(&bytes)?;
