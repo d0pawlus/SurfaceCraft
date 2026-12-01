@@ -11,6 +11,17 @@ are pull requests in <https://github.com/d0pawlus/SurfaceCraft>.
 
 ## [Unreleased]
 
+### Fixed
+
+- `align.pair_coarse`, `align.global` and every command that builds a rigid motion from a
+  rotation matrix (including a `matrix` given in a command's JSON) always return: the rotation was
+  re-orthonormalised by an iteration with no bound that never ended, or ended at the identity, on
+  some exact half-turns. Noise-free scans make such half-turns (two congruent triangles of one flat
+  face), so the pair search between the synthetic bracket and an inside-out copy of it ran for over
+  20 minutes and could not be cancelled. The rotation nearest to a matrix is now a polar
+  decomposition of at most 64 steps; the inside-out copy is placed in under a second, never as
+  `unique`, with `orientation_issue` saying why.
+
 ## [0.4.0] - 2026-12-01
 
 Fifteen days and thirteen merged pull requests after 0.3.0. The release closes two gaps that 0.3.0
