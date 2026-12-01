@@ -1,9 +1,9 @@
 # Draft 20: the STEP reader indexes every EDGE_CURVE of the file once per body, so reading a file of many bodies is quadratic
 
-Status: not filed (2026-12-01). Confirmed by measurement on the pin `c02c5c51c` (kernel-only reproduction below, run through
+Status: filed 2026-12-01 as tangency-labs/solidcraft#24781 (Bug report, label `bug`), with the owner's approval. Confirmed by measurement on the pin `c02c5c51c` (kernel-only reproduction below, run through
 `solidcore_step::p21::parse` + `topology::read_solids`, `ci` profile of this workspace, Apple silicon, the machine shared with other
 builds); the code path was read first (2026-11-25). The same code is in tangency-labs/solidcraft `main` `652346795` (2026-11-30),
-`solidcore/crates/solidcore-step/src/topology.rs`, `Builder::edge_between` (read there, not run: our pin is older). Nothing was posted.
+`solidcore/crates/solidcore-step/src/topology.rs`, `Builder::edge_between` (read there, not run: our pin is older).
 The text is for the Bug report template of tangency-labs/solidcraft (kernel work goes into `solidcore/` of that repository, not the
 read-only mirror).
 
