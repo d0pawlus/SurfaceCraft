@@ -7,7 +7,9 @@
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
-use surfacecraft_align::{AlignError, GlobalOptions, PairOptions, PairVerdict, align_global, pair_coarse};
+use surfacecraft_align::{
+    AlignError, GlobalOptions, GlobalVerdict, PairOptions, PairVerdict, align_global, pair_coarse,
+};
 use surfacecraft_geom::{Cancel, Mesh, Transform, Vec3, synth};
 
 /// Far above the run time (under a second in the `ci` profile, a few seconds in `dev`): what is
@@ -43,11 +45,16 @@ fn bracket_and_copy(inverted: bool) -> (Mesh, Mesh) {
 #[test]
 fn a_noise_free_inside_out_copy_is_placed_but_not_trusted() {
     let (fixed, moving) = bracket_and_copy(true);
+    let probe = moving.clone();
     let r = within_budget("pair_coarse", move || pair_coarse(&moving, &fixed, &PairOptions::default(), &Cancel::new()))
         .unwrap();
     eprintln!("verdict {:?}, orientation {:?}, overlap {:.3}", r.verdict, r.orientation_issue, r.overlap_moving);
     assert_ne!(r.verdict, PairVerdict::Unique);
     assert!(r.orientation_issue.is_some(), "the reason is given");
+    // placed but not trusted: the proposal is the copy put back onto the part (measured 1e-10 mm)
+    let miss = r.transform.max_displacement(&Transform::translation(Vec3::new(-300.0, 0.0, 0.0)), &probe.positions);
+    eprintln!("inside-out copy: miss {miss:.2e} mm");
+    assert!(miss < 0.5, "the proposal puts the copy back onto the part: {miss} mm");
 }
 
 /// The same pair the other way round, and without the inversion: the plain copy is found.
@@ -105,5 +112,6 @@ fn global_alignment_with_a_noise_free_inside_out_scan_returns() {
         align_global(&refs, &GlobalOptions::default(), &Cancel::new()).map(|r| r.verdict)
     });
     eprintln!("global: {r:?}");
-    assert!(r.is_ok(), "{r:?}");
+    let verdict = r.unwrap();
+    assert_ne!(verdict, GlobalVerdict::Aligned, "the inside-out scan is not taken as aligned");
 }

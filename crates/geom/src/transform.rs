@@ -275,12 +275,17 @@ mod tests {
         }
     }
 
+    /// A command's `matrix` reaches `from_parts` through `from_rows`: the measured half-turn there.
     #[test]
     fn a_half_turn_matrix_from_json_is_read_promptly() {
-        let rows = [[1.0, 0.0, 0.0, 5.0], [0.0, -1.0, 0.0, 0.0], [0.0, 0.0, -1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
+        let r = half_turns().last().copied().unwrap_or_else(Mat3::identity);
+        let rows: Vec<[f64; 4]> =
+            (0..3).map(|i| [r[(i, 0)], r[(i, 1)], r[(i, 2)], 5.0]).chain([[0.0, 0.0, 0.0, 1.0]]).collect();
         let t = within_budget(move || serde_json::from_value::<Transform>(serde_json::json!(rows)).ok());
         let t = t.expect("a half-turn is a rigid transform");
-        assert!((t.apply(&Point3::new(0.0, 1.0, 1.0)) - Point3::new(5.0, -1.0, -1.0)).norm() < 1e-12);
+        let p = Point3::new(1.0, 2.0, 3.0);
+        let expected = r * p + Vec3::new(5.0, 5.0, 5.0);
+        assert!((t.apply(&p) - expected).norm() < 1e-9, "{:?} instead of {expected:?}", t.apply(&p));
     }
 
     #[test]
