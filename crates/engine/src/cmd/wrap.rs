@@ -12,6 +12,7 @@
 use super::body::{BodyOut, body_out};
 use super::deviation::positive;
 use super::{CmdError, CmdResult, CommandSpec, ObjRef};
+use crate::messages as msg;
 use crate::{Session, command};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -185,35 +186,38 @@ fn settings(i: &WrapIn) -> CmdResult<Settings> {
     let tolerance = positive(i.tolerance.unwrap_or(TOLERANCE), "tolerance")?;
     let min_within = i.min_within.unwrap_or(MIN_WITHIN);
     if !(min_within.is_finite() && (0.0..=1.0).contains(&min_within)) {
-        return Err(CmdError::Params("min_within must be within 0..=1".into()));
+        return Err(CmdError::params(msg::common::MIN_WITHIN_OUT_OF_RANGE, []));
     }
     let crease_deg = i.crease_deg.unwrap_or(CREASE_DEG);
     if !(crease_deg.is_finite() && (1.0..=MAX_CREASE_DEG).contains(&crease_deg)) {
-        return Err(CmdError::Params(format!("crease_deg must be within 1..={MAX_CREASE_DEG}")));
+        return Err(CmdError::params(msg::wrap::CREASE_DEG_OUT_OF_RANGE, [MAX_CREASE_DEG.to_string()]));
     }
     let g1 = match i.continuity.as_deref() {
         Some("g1") => true,
         None | Some("g0") => false,
-        Some(other) => return Err(CmdError::Params(format!("continuity must be \"g1\" or \"g0\", not \"{other}\""))),
+        Some(other) => return Err(CmdError::params(msg::wrap::CONTINUITY_MUST_BE_G1_OR_G0, [other.to_string()])),
     };
     let max_patches = i.max_patches.unwrap_or(MAX_PATCHES);
     if !(12..=PATCH_LIMIT).contains(&max_patches) {
-        return Err(CmdError::Params(format!("max_patches must be 12..={PATCH_LIMIT}")));
+        return Err(CmdError::params(msg::wrap::MAX_PATCHES_OUT_OF_RANGE_12, [PATCH_LIMIT.to_string()]));
     }
     Ok(Settings { tolerance, min_within, refine: Refine::parse(i.refine.as_deref())?, max_patches, crease_deg, g1 })
 }
 
 /// The scan as a surface whose edges have at most two triangles (a patch network needs that).
 fn prepared_scan(s: &Session, id: ObjectId) -> CmdResult<Mesh> {
-    let mut scan =
-        s.doc.mesh(id).map(|m| (*m.mesh).clone()).ok_or_else(|| CmdError::Params(format!("no mesh {id}")))?;
+    let mut scan = s
+        .doc
+        .mesh(id)
+        .map(|m| (*m.mesh).clone())
+        .ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [id.to_string()]))?;
     scan.weld(1e-9);
     if remove_non_manifold(&mut scan) > 0 {
         fill_holes(&mut scan, REPAIR_HOLE_EDGES, true);
         remove_non_manifold(&mut scan);
     }
     if scan.validate().is_err() || scan.triangle_count() < 4 {
-        return Err(CmdError::Failed("the mesh is empty or invalid".into()));
+        return Err(CmdError::failed(msg::wrap::THE_MESH_IS_EMPTY_OR_INVALID, []));
     }
     Ok(scan)
 }
@@ -298,7 +302,7 @@ pub(crate) fn wrap(s: &mut Session, i: WrapIn) -> CmdResult<WrapOut> {
     let wrapped = wrap_rounds(&target, set.refine)?;
     let round = wrapped.best;
     if round.set.nets.is_empty() {
-        return Err(CmdError::Failed("the scan gave no patches".into()));
+        return Err(CmdError::failed(msg::wrap::THE_SCAN_GAVE_NO_PATCHES, []));
     }
     let nets: Vec<Vec<Vec<[f64; 3]>>> = round.set.nets.iter().map(|n| n.iter().map(|r| r.to_vec()).collect()).collect();
     let sheet = sheet_from_bezier_network_as_is(&nets, &round.set.corners)?;

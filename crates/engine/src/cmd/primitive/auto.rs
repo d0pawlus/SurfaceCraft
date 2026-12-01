@@ -4,6 +4,7 @@ use super::relations::{V3, find, find_relations, old_residual, snap, union};
 use super::{AutoConstrainIn, AutoConstrainOut, PrimitiveSigma, RejectedRelation, Relation, RelationKind};
 use crate::Session;
 use crate::cmd::{CmdError, CmdResult};
+use crate::messages as msg;
 use surfacecraft_doc::{ObjectId, ObjectKind};
 use surfacecraft_fit::{Primitive, constrain};
 use surfacecraft_geom::Point3;
@@ -170,15 +171,15 @@ fn simulate(
 /// Checks the angular and length tolerances and the noise sigma, in that order.
 fn check_tolerances(angle_tol: f64, length_tol: f64, noise_sigma: Option<f64>) -> CmdResult<()> {
     if !(angle_tol.is_finite() && (0.0..=20.0).contains(&angle_tol)) {
-        return Err(CmdError::Params("angle_tol_deg must be within 0..=20".into()));
+        return Err(CmdError::params(msg::primitive::ANGLE_TOL_DEG_OUT_OF_RANGE, []));
     }
     if !(length_tol.is_finite() && length_tol >= 0.0) {
-        return Err(CmdError::Params("length_tol must be ≥ 0".into()));
+        return Err(CmdError::params(msg::primitive::LENGTH_TOL_NEGATIVE, []));
     }
     if let Some(v) = noise_sigma
         && !(v.is_finite() && v >= 0.0)
     {
-        return Err(CmdError::Params("noise_sigma must be ≥ 0".into()));
+        return Err(CmdError::params(msg::primitive::NOISE_SIGMA_NEGATIVE, []));
     }
     Ok(())
 }
@@ -188,12 +189,12 @@ fn given_mirrors(s: &Session, i: &AutoConstrainIn) -> CmdResult<Vec<(ObjectId, c
     let mut given: Vec<(ObjectId, constrain::Mirror)> = Vec::new();
     for r in i.symmetry_planes.iter().flatten() {
         let id = r.resolve(s, ObjectKind::Primitive)?;
-        let p = s.doc.primitive(id).ok_or_else(|| CmdError::Params(format!("no primitive {id}")))?;
+        let p = s.doc.primitive(id).ok_or_else(|| CmdError::params(msg::common::NO_PRIMITIVE, [id.to_string()]))?;
         let Primitive::Plane { point, normal } = &p.primitive else {
-            return Err(CmdError::Params(format!("symmetry plane {id} is not a plane")));
+            return Err(CmdError::params(msg::primitive::SYMMETRY_PLANE_IS_NOT_A_PLANE, [id.to_string()]));
         };
         let m = constrain::Mirror::new(V3::from(*point), V3::from(*normal))
-            .ok_or_else(|| CmdError::Params(format!("symmetry plane {id} has no normal")))?;
+            .ok_or_else(|| CmdError::params(msg::primitive::SYMMETRY_PLANE_HAS_NO_NORMAL, [id.to_string()]))?;
         given.push((id, m));
     }
     Ok(given)
@@ -215,12 +216,12 @@ fn collect_primitives(
         if prims.iter().any(|p| p.0 == id) || given.iter().any(|g| g.0 == id) {
             continue;
         }
-        let p = s.doc.primitive(id).ok_or_else(|| CmdError::Params(format!("no primitive {id}")))?;
+        let p = s.doc.primitive(id).ok_or_else(|| CmdError::params(msg::common::NO_PRIMITIVE, [id.to_string()]))?;
         prims.push((id, p.primitive.clone()));
         names.push(p.name.clone());
     }
     if prims.len() < 2 {
-        return Err(CmdError::Params("auto-constrain needs at least two primitives".into()));
+        return Err(CmdError::params(msg::primitive::AUTO_CONSTRAIN_NEEDS_AT_LEAST_TWO, []));
     }
     Ok((prims, names))
 }

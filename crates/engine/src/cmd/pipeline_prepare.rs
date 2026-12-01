@@ -6,6 +6,7 @@
 //! piece) and a small part (a closed, consistently oriented solid that is no debris) are modelled;
 //! every other piece is left out with its reason. The result of the whole scan is put together in
 //! `pipeline_parts_report`.
+use super::budget::CallBudget;
 use super::freeform::RetryReason;
 use super::parts::{self, LeftOutReason, MAX_COMPONENTS, Pieces, Plan};
 use super::parts_report::{PieceOut, Tally, combine};
@@ -18,6 +19,7 @@ use crate::Session;
 use crate::cmd::body::BodyOut;
 use crate::cmd::scan_split::{self, MIN_SHARE};
 use crate::cmd::{ObjRef, cancelled, is_cancelled};
+use crate::messages as msg;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -49,9 +51,7 @@ impl Components {
             Some(Components::Word(w)) if w == "all" => Ok(None),
             Some(Components::Word(w)) if w == "largest" => Ok(Some(1)),
             Some(Components::Count(n)) if *n >= 1 => Ok(Some((*n).min(MAX_COMPONENTS))),
-            Some(_) => Err(CmdError::Params(
-                "components must be \"largest\", \"all\" or a number of parts (at least 1)".into(),
-            )),
+            Some(_) => Err(CmdError::params(msg::pipeline::COMPONENTS_INVALID, [])),
         }
     }
 }
@@ -133,7 +133,7 @@ fn part_share_of(i: &ToSolidIn) -> CmdResult<f64> {
     if v.is_finite() && (0.0..=1.0).contains(&v) {
         Ok(v)
     } else {
-        Err(CmdError::Params("part_share must be within 0..=1".into()))
+        Err(CmdError::params(msg::pipeline::PART_SHARE_OUT_OF_RANGE, []))
     }
 }
 
@@ -289,7 +289,7 @@ fn run_part(
     let triangles = s.doc.mesh(id).map_or(0, |m| m.mesh.triangle_count());
     let before = object_ids(s);
     let mut out = model_part(s, &part_in, set, id)?;
-    if needs_freeform(i.method, &out, &set.budget.refusal()) {
+    if needs_freeform(i.method, &out) {
         let first = added_since(s, &before);
         out = freeform_fallback(s, &part_in, set, (id, &first), out)?;
     }
@@ -314,14 +314,13 @@ fn run_part(
 
 /// Should this part get its one freeform wrap after the primitives? When they left it without a solid,
 /// or when they did not pass and `auto`'s freeform attempt was refused because the call's extra
-/// attempts were spent (`refusal`): a part's own wrap is no extra attempt. On the scan of many parts,
+/// attempts were spent (the code `budget_spent`): a part's own wrap is no extra attempt. On the scan of many parts,
 /// twelve small parts ended without a pass that way; each passed as freeform on its own.
-fn needs_freeform(method: Method, out: &ToSolidOut, refusal: &str) -> bool {
+fn needs_freeform(method: Method, out: &ToSolidOut) -> bool {
     let ran = |m: Method| out.attempts.iter().any(|a| a.method == m && a.skipped.is_none());
-    let starved = out
-        .attempts
-        .iter()
-        .any(|a| a.method == Method::Freeform && a.skipped.as_ref().is_some_and(|k| k.reason == refusal));
+    let starved = out.attempts.iter().any(|a| {
+        a.method == Method::Freeform && a.skipped.as_ref().is_some_and(|k| k.code == CallBudget::REFUSAL_CODE)
+    });
     let primitives_failed = out.verdict == Verdict::Fail && out.body.is_none();
     method == Method::Auto
         && out.method != Method::Freeform
@@ -431,7 +430,7 @@ fn model_part(s: &mut Session, part_in: &ToSolidIn, set: &Settings, id: ObjectId
         let report = prepare(s, part_in, scan)?;
         solve(s, part_in, pset, report)
     };
-    Ok(restoring_on_failure(s, run)?.unwrap_or_else(|e| failure(set, id, message_of(&e))))
+    Ok(restoring_on_failure(s, run)?.unwrap_or_else(|e| failure(set, id, &message_of(&e))))
 }
 
 #[cfg(test)]

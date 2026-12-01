@@ -277,7 +277,7 @@ fn faces_of(modelled: &[Modelled], merged: &[MergedFace]) -> Vec<FaceOf> {
             } else {
                 (format!("{patches} patches merged into {} face(s)", mine.len()), "merged")
             };
-            FaceOf { object: p.primitive, faces, how, role: role.to_string() }
+            FaceOf { object: p.primitive, faces, how, role: role.to_string(), skipped: false }
         })
         .collect()
 }

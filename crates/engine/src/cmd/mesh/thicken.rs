@@ -4,6 +4,7 @@
 use crate::Session;
 use crate::cmd::pipeline::Issue;
 use crate::cmd::{CmdError, CmdResult, ObjRef};
+use crate::messages as msg;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use surfacecraft_doc::{ObjectId, ObjectKind};
@@ -184,7 +185,7 @@ fn crossing_message(c: &ShellCounts) -> String {
 
 pub(super) fn thicken_cmd(s: &mut Session, i: ThickenMeshIn) -> CmdResult<ThickenMeshOut> {
     let id = i.object.resolve(s, ObjectKind::Mesh)?;
-    let obj = s.doc.mesh(id).ok_or_else(|| CmdError::Params(format!("no mesh {id}")))?;
+    let obj = s.doc.mesh(id).ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [id.to_string()]))?;
     let shell = thicken_mesh(obj.editable(), i.thickness, i.symmetric)?;
     let census = edge_census(&shell.mesh);
     let default = format!("{} thickened", obj.name);
