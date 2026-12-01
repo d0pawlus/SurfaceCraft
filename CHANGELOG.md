@@ -14,9 +14,9 @@ are pull requests in <https://github.com/d0pawlus/SurfaceCraft>.
 ### Fixed
 
 - Nightly builds run again: GitHub started the scheduled runs hours late and a check for 04:00 Warsaw
-  time skipped every one of them since 2026-11-25 [#PR].
+  time skipped every one of them since 2026-11-25 [#185].
 - The macOS disk image is created with an explicit size and up to three attempts; the first v0.4.0
-  build stopped with "No space left on device" [#PR].
+  build stopped with "No space left on device" [#185].
 
 ## [0.4.0] - 2026-12-01
 
