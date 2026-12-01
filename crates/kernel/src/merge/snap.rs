@@ -71,12 +71,13 @@ const MIN_SIN_BETWEEN_TANGENTS: f64 = 0.4;
 /// turned over (of 25).
 const MIN_JUDGED: usize = 4;
 /// The fewest points of the grid at which a patch's normal must be read before the snap for the patch to count as
-/// sound (and so be held to the absolute test alone): a majority of the `(MOVED_GRID + 1)^2` = 25 (owner decision of
-/// 2026-11-30). A patch whose normal can be read at fewer points is mostly sliver or collapsed side, where a normal
-/// flips for a move of hundredths of a millimetre; such a patch is also taken when the snap leaves it no worse
-/// ([`no_worse`]). Measured at `main` 3000f96 against the bound of [`MIN_JUDGED`] (4) before: the merged faces whose
-/// border could not be snapped went from 3 to 2 on scan 6, 4 to 2 on scan 11 and 2 to 0 on scan 12 (the largest gap
-/// of a merged border there from 0.174 mm to 0.001), with the same analytic faces and share within the tolerance.
+/// sound (held to the absolute test alone): a majority of the 25 (owner decision of 2026-11-30). A patch read at fewer
+/// is mostly sliver, where a normal flips for a move of hundredths of a millimetre; it is also taken when the snap
+/// leaves it no worse ([`no_worse`], which bounds only the patch as a whole). Measured on scans 1, 4, 6, 7, 10, 11, 12
+/// (`main` 3000f96, bound 4 before): of 2 879 judgements of patches read at 4 to 12 points, all one way, 12 were taken
+/// by "no worse" alone; each had 5 or 6 readable normals, 2 or 3 of them read after the move, none turned (least dot
+/// 0.97), and failed the absolute test only by moving 0.29 to 1.0 of its width. Unsnapped merged faces: 3 to 2 on
+/// scan 6, 4 to 2 on scan 11, 2 to 0 on scan 12, with the same analytic faces and share within the tolerance.
 const MIN_SOUND_READ: usize = (MOVED_GRID + 1) * (MOVED_GRID + 1) / 2 + 1;
 /// A patch with fewer judged points passes if no point moved more than this share of the patch's width: a patch
 /// turns over only when it moves by about its own size.

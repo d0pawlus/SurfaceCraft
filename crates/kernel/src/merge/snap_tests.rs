@@ -409,3 +409,34 @@ fn a_snap_that_turns_a_normal_of_a_sound_patch_is_refused_even_when_it_is_no_wor
         assert_eq!(facing_ok(&n0, &n1, 0.0, (&flat, &flat)), !sound, "read at {read}");
     }
 }
+
+/// A patch read at under a majority of the grid (8 of 25) is not sound, so it is also judged by "no worse": a snap that
+/// turns it over as a whole (mirrored, or tilted 100 degrees about its side) is still refused, by both tests.
+#[test]
+fn a_snap_that_turns_over_a_patch_read_at_8_normals_is_refused() {
+    let flat = grid(|u, v| p(u, v, 0.0));
+    let n0 = normals_read_at(8, 0.0);
+    assert!(!sound_before(&n0), "8 of 25 is no majority");
+    let down: Vec<Option<V>> = n0.iter().map(|n| n.map(|_| p(0.0, 0.0, -1.0))).collect();
+    let mirrored = grid(|u, v| p(u, -v, 0.0));
+    let (s, c) = 100.0_f64.to_radians().sin_cos();
+    let tilted = grid(|u, v| p(u, v * c, v * s));
+    let tilted_normals: Vec<Option<V>> = n0.iter().map(|n| n.map(|_| p(0.0, -s, c))).collect();
+    for (name, n1, b) in [("mirrored", &down, &mirrored), ("tilted 100 degrees", &tilted_normals, &tilted)] {
+        assert!(!no_worse(&n0, n1, &flat, b), "{name}: no worse refuses it");
+        assert!(!facing_ok(&n0, n1, 2.0, (&flat, b)), "{name}: refused");
+    }
+}
+
+/// A patch whose normal can be read at fewer than 4 points of the grid (here 3, before and after) cannot be shown not
+/// to have turned by its normals: the absolute test takes it only when it moved at most a quarter of its width (1 mm
+/// here) and none of the 3 normals turned.
+#[test]
+fn a_patch_read_at_fewer_than_4_normals_passes_the_absolute_test_only_when_it_moved_little() {
+    let flat = grid(|u, v| p(u, v, 0.0));
+    let n = normals_read_at(3, 0.0);
+    assert!(turned_nowhere(&n, &n, 0.2, &flat), "moved a fifth of its width");
+    assert!(!turned_nowhere(&n, &n, 0.3, &flat), "moved 0.3 of its width");
+    let turned = normals_read_at(3, 120.0);
+    assert!(!turned_nowhere(&n, &turned, 0.2, &flat), "a normal turned by 120 degrees");
+}

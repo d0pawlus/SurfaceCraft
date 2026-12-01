@@ -223,11 +223,13 @@ pub(super) fn face_verdict(
         // where the judge's mesh hit the mesher's cap, its pass reads the area at the chord floor (`area_chord_of`) and
         // keeps its own mesh for the border
         let floor = if border && capped { c.and_then(|c| area_chord_of(c, offset)) } else { None };
-        let (area, at) = match floor.map(|f| judged_mesh(&sheet, Some(f))) {
+        let (area, at) = match floor {
             None => (topo.mesh.area(), c),
-            Some(Some((floored, at, _))) => (floored.mesh.area(), at),
-            Some(None) => {
-                return Ok(Err(format!("the mesher cannot triangulate the new face at the {}", chord_name(floor))));
+            Some(f) => {
+                match area_at_floor(f, judged_mesh(&sheet, Some(f)).map(|(m, at, cap)| (m.mesh.area(), at, cap))) {
+                    Ok(read) => read,
+                    Err(why) => return Ok(Err(why)),
+                }
             }
         };
         let ratio = area / p.area.max(1e-12);
@@ -289,13 +291,31 @@ fn display_chord_of(sheet: &Brep, offset: f64) -> Option<f64> {
 /// 3000f96: the three cylinder faces refused at the judge's chord (15.8 and 1.11 times their patches' area on scan 11,
 /// 2.11 on scan 10) capped at it (40 000 triangles) and at the display chord, and read 1.00, 1.00 and 1.01 at the floor;
 /// a synthetic face 0.1 mm off its cylinder caps at every chord up to 0.05 mm with areas that jump with the chord (1.004
-/// at 0.01, 2.18 at 0.02) and meshes in 32 triangles at 0.2. The display check reads the area at the same floor
+/// at 0.01, 2.18 at 0.02) and meshes in 32 triangles at 0.2. A face whose mesh caps at the floor too is refused
+/// ([`area_at_floor`]). The display check reads the area at the same floor
 /// (`display_chord_of`), so for a face whose floor is coarser than the display chord the area of the judge's pass is the
 /// display check's again. A mesh that did not cap keeps the judge's chord (a plane of scan 1 that loses 4 % of its area
 /// at 0.010 without capping stays refused), the thresholds are unchanged, the border is still compared on the judge's
 /// own mesh with its slack, and a snapped face (offset about a micrometre) keeps the judge's chord.
 fn area_chord_of(chord: f64, offset: f64) -> Option<f64> {
     chord_floor(chord, offset)
+}
+
+/// The area of a new face read at its area floor `floor` (`read`: the area of the mesh judged there, the chord it was
+/// made at and whether it hit the mesher's cap) and that chord, or why it cannot be read: a mesh that caps at the floor
+/// too gives the cap's area, not the face's, so the face is refused rather than judged by it.
+fn area_at_floor(
+    floor: f64,
+    read: Option<(f64, Option<f64>, bool)>,
+) -> std::result::Result<(f64, Option<f64>), String> {
+    match read {
+        None => Err(format!("the mesher cannot triangulate the new face at the {}", chord_name(Some(floor)))),
+        Some((_, at, true)) => Err(format!(
+            "the mesher caps at the area floor ({}), so the new face's area cannot be read",
+            chord_name(at)
+        )),
+        Some((area, at, false)) => Ok((area, at)),
+    }
 }
 
 /// [`BOUNDARY_CHORD_PER_OFFSET`] times `offset`, where that is finite and coarser than `chord`.
@@ -595,6 +615,18 @@ mod tests {
         assert_eq!(area_chord_of(judge, 0.1), Some(0.2));
         assert_eq!(area_chord_of(judge, f64::NAN), None);
         assert_eq!(area_chord_of(judge, f64::INFINITY), None);
+    }
+
+    /// A face whose mesh caps at the area floor too is refused, not judged by the cap's area; one the mesher refuses
+    /// there is refused with that reason; otherwise the area and chord of the floor's mesh are read.
+    #[test]
+    fn a_face_whose_mesh_caps_at_the_area_floor_is_refused() {
+        let why = area_at_floor(0.2, Some((1.0, Some(0.2), true))).unwrap_err();
+        assert!(why.contains("caps at the area floor"), "{why}");
+        let why = area_at_floor(0.2, None).unwrap_err();
+        assert!(why.contains("cannot triangulate") && why.contains("chord 0.200"), "{why}");
+        assert_eq!(area_at_floor(0.2, Some((3.5, None, false))), Ok((3.5, None)), "the display mesh in its place");
+        assert_eq!(area_at_floor(0.2, Some((3.5, Some(0.2), false))), Ok((3.5, Some(0.2))));
     }
 
     /// The finding behind the refusal of a face that looks against its natural normal in an open sheet: the
