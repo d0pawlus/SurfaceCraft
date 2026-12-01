@@ -11,6 +11,15 @@ are pull requests in <https://github.com/d0pawlus/SurfaceCraft>.
 
 ## [Unreleased]
 
+### Added
+
+- The desktop and web apps get a "Many scans" wizard (Align stage, Tools menu) that walks through
+  `align.pair_coarse`, `align.global` and `mesh.merge` in order, with each proposal drawn in the
+  viewport before it is applied: accept or reject each pair, read the loop error of the global
+  alignment (weakly held scans move only when ticked), and merge with the refusals shown (merge
+  anyway is offered only for misalignment). Back undoes the step left and Cancel undoes everything
+  the wizard did, only while nothing else changed the history. The wizard only calls the commands, as
+  a script or MCP client would. (#179)
 ### Changed
 
 - `scan.to_solid` with `method: hybrid` merges more groups and snaps more borders onto their
