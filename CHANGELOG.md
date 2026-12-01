@@ -14,16 +14,16 @@ are pull requests in <https://github.com/d0pawlus/SurfaceCraft>.
 ### Changed
 
 - `scan.to_solid` with `method: hybrid` merges more groups and snaps more borders onto their
-  primitive. The area check of the finest tessellation of a new face reads the area at no finer a
-  chord than twice the distance of the face's boundary from its surface, the floor the display check
-  already used: at the finer chord the mesher stops at its cap of points and its area is not the
-  face's (tangency-labs/solidcraft#17431). Thresholds and the border check are unchanged. A
-  neighbouring patch is held to the strict test that no normal turns only when its normal can be
-  read at a majority of the probes (13 of 25, was 4); a patch read at fewer is also taken when the
-  snap leaves it no worse. On the local corpus at 0.2 mm: scans 1, 10 and 11 gain 1, 1 and 2
-  analytic faces; on scans 6, 11 and 12 the merged faces whose border could not be snapped go from
-  3, 4 and 2 to 2, 2 and 0 (the faces gained are not snapped); no verdict and no share within the
-  tolerance changes.
+  primitive. Where the finest tessellation of a new face stops at the mesher's cap of points (its
+  area is then the cap's, not the face's; tangency-labs/solidcraft#17431), its area check reads the
+  area at no finer a chord than twice the distance of the face's boundary from its surface, the floor
+  the display check already used. Thresholds, the border check and every face whose mesh did not
+  cap are unchanged. A neighbouring patch is held to the strict test that no normal turns only when
+  its normal can be read at a majority of the probes (13 of 25, was 4); a patch read at fewer is
+  also taken when the snap leaves it no worse. On the local corpus at 0.2 mm: scans 10 and 11 gain
+  1 and 2 analytic cylinder faces; on scans 6, 11 and 12 the merged faces whose border could not be
+  snapped go from 3, 4 and 2 to 2, 2 and 0 (the faces gained are not snapped); no verdict and no
+  share within the tolerance changes (#183).
 
 ## [0.4.0] - 2026-12-01
 
