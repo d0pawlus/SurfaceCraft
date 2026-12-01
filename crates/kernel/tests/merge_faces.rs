@@ -700,7 +700,7 @@ fn a_single_group_whose_snap_does_not_hold_is_merged_as_it_was() {
 /// on the cylinder, so the face is merged with its boundary 0.1 mm off its surface. At the display chord (about 0.015
 /// mm for this face) the kernel's mesher refines such a face to its cap of triangles (tangency-labs/solidcraft#17431,
 /// upstream draft 13: offset 0.1 at chord 0.05 and finer); the normal check then tessellates at twice the offset
-/// instead, where the mesh stays small.
+/// instead, where the mesh stays small, and the area of the judge's pass is read there too.
 #[test]
 fn a_group_left_unsnapped_is_judged_at_a_chord_its_boundary_allows() {
     use surfacecraft_kernel::merge::{GroupSpec, merge_faces_onto_shapes};
@@ -726,6 +726,11 @@ fn a_group_left_unsnapped_is_judged_at_a_chord_its_boundary_allows() {
     let coarse = tess::tessellate_all(&batch.brep, Some(2.0 * g.gap)).unwrap().triangle_count();
     println!("triangles: {fine} at the display chord, {coarse} at twice the offset");
     assert!(coarse < 5_000, "{coarse} triangles at twice the offset");
+    // the judge's chord (a twentieth of the gap of 0.15) hits the mesher's cap, so its area is the cap's, and the area
+    // of the judge's pass is read at twice the offset instead, where the mesh does not cap
+    let (_, judge_capped) = tess::tessellate_topo_capped(&batch.brep, Some(0.05 * 0.15)).unwrap();
+    let (_, floor_capped) = tess::tessellate_topo_capped(&batch.brep, Some(2.0 * g.gap)).unwrap();
+    assert!(judge_capped && !floor_capped, "capped at the judge's chord {judge_capped}, at the floor {floor_capped}");
 }
 
 /// A group whose border is a little farther from its plane than the gap (the border samples of the caller's grid are

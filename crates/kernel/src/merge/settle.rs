@@ -213,16 +213,25 @@ pub(super) fn face_verdict(
     // the display chord (no finer than the face's boundary allows), the chord of the area check and the chord of the
     // judge (a twentieth of the gap)
     let judge_chord = JUDGE_CHORD_SHARE * (chord / 2.0);
-    let display = display_chord_of(&sheet, p.cloud.border_offset(&p.gauge));
+    let offset = p.cloud.border_offset(&p.gauge);
+    let display = display_chord_of(&sheet, offset);
     for (c, normals, border) in [(display, true, false), (Some(chord), false, false), (Some(judge_chord), false, true)]
     {
         let Some((topo, c)) = judged_mesh(&sheet, c) else {
-            let at = c.map_or_else(|| "display chord".to_string(), |c| format!("chord {c:.3}"));
-            return Ok(Err(format!("the mesher cannot triangulate the new face at the {at}")));
+            return Ok(Err(format!("the mesher cannot triangulate the new face at the {}", chord_name(c))));
         };
-        let at = c.map_or_else(|| "display chord".to_string(), |c| format!("chord {c:.3}"));
-        let ratio = topo.mesh.area() / p.area.max(1e-12);
+        // the judge's pass reads the area at the chord floor (`area_chord_of`) and keeps its own mesh for the border
+        let floor = if border { c.and_then(|c| area_chord_of(c, offset)) } else { None };
+        let (area, at) = match floor.map(|f| judged_mesh(&sheet, Some(f))) {
+            None => (topo.mesh.area(), c),
+            Some(Some((floored, at))) => (floored.mesh.area(), at),
+            Some(None) => {
+                return Ok(Err(format!("the mesher cannot triangulate the new face at the {}", chord_name(floor))));
+            }
+        };
+        let ratio = area / p.area.max(1e-12);
         if ratio < 1.0 - MAX_AREA_LOSS || ratio > 1.0 + MAX_AREA_EXCESS {
+            let at = chord_name(at);
             return Ok(Err(format!("the new face tessellates to {ratio:.3} of its patches' area at the {at}")));
         }
         if normals && let Err(e) = check::check_face(&topo.mesh, p.forward, &p.cloud, (body, &p.gauge), p.limit) {
@@ -267,8 +276,34 @@ fn judged_mesh(sheet: &Brep, chord: Option<f64>) -> Option<(crate::tess::TopoMes
 /// than its boundary does, so the coarser chord hides nothing the checks could see. A snapped boundary (measured 1.1
 /// micrometres off) keeps the display chord (a thousandth of the face's size) on every face larger than about 2 mm.
 fn display_chord_of(sheet: &Brep, offset: f64) -> Option<f64> {
+    chord_floor(crate::tess::display_chord(sheet), offset)
+}
+
+/// The chord the area of the judge's pass is read at, where it is not the judge's `chord` itself: the chord floor of a
+/// face whose boundary stands `offset` (mm) off its surface ([`BOUNDARY_CHORD_PER_OFFSET`] times the offset), where it
+/// is coarser than `chord`. The area check must not read the mesher's cap as excess area: the judge's chord (a
+/// twentieth of the gap) is finer than half the offset of every face whose boundary could not be snapped, so the
+/// mesher refines such a face to its cap of points (tangency-labs/solidcraft#17431), and the area of a capped mesh is
+/// the cap's, not the face's. Measured at `main` 3000f96: the faces refused at the judge's chord read 15.8 and 1.11
+/// times their patches' area on scan 11 and 2.11 on scan 10; a synthetic face 0.1 mm off its cylinder caps (40 000
+/// triangles) at every chord up to 0.05 mm with areas that jump with the chord (1.004 at 0.01, 2.18 at 0.02) and meshes
+/// in 32 triangles at 0.2. The display check reads the area at the same floor (`display_chord_of`), and a mesh cannot
+/// follow the surface more closely than its boundary does, so the floor hides nothing the area check could see. The
+/// thresholds are unchanged, the border is still compared on the judge's own mesh with its slack, and a snapped face
+/// (offset about a micrometre) keeps the judge's chord.
+fn area_chord_of(chord: f64, offset: f64) -> Option<f64> {
+    chord_floor(chord, offset)
+}
+
+/// [`BOUNDARY_CHORD_PER_OFFSET`] times `offset`, where that is finite and coarser than `chord`.
+fn chord_floor(chord: f64, offset: f64) -> Option<f64> {
     let floor = BOUNDARY_CHORD_PER_OFFSET * offset;
-    (floor.is_finite() && floor > crate::tess::display_chord(sheet)).then_some(floor)
+    (floor.is_finite() && floor > chord).then_some(floor)
+}
+
+/// The chord a mesh was made at, for a message: `None` is the display chord.
+fn chord_name(chord: Option<f64>) -> String {
+    chord.map_or_else(|| "display chord".to_string(), |c| format!("chord {c:.3}"))
 }
 
 /// For each prepared group (its new face is in `brep` as `map` says) the verdict of [`face_verdict`]. `run.cancel`
@@ -544,6 +579,19 @@ mod tests {
         assert_eq!(display_chord_of(&sheet, 0.1), Some(0.2));
         assert_eq!(display_chord_of(&sheet, f64::NAN), None);
         assert_eq!(display_chord_of(&sheet, f64::INFINITY), None);
+    }
+
+    /// The area of the judge's pass is read at no finer a chord than twice the face's boundary offset: a snapped face
+    /// (a micrometre off) keeps the judge's chord (`None`), one 0.1 mm off is read at 0.2 mm, a floor finer than the
+    /// judge's chord keeps it, and an offset that is not finite keeps it.
+    #[test]
+    fn the_area_of_the_judges_pass_is_read_at_no_finer_than_twice_the_boundary_offset() {
+        let judge = 0.01;
+        assert_eq!(area_chord_of(judge, 1e-6), None, "a snapped face keeps the judge's chord");
+        assert_eq!(area_chord_of(judge, 0.004), None, "0.008 is finer than the judge's chord");
+        assert_eq!(area_chord_of(judge, 0.1), Some(0.2));
+        assert_eq!(area_chord_of(judge, f64::NAN), None);
+        assert_eq!(area_chord_of(judge, f64::INFINITY), None);
     }
 
     /// The finding behind the refusal of a face that looks against its natural normal in an open sheet: the

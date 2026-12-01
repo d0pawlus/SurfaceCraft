@@ -70,6 +70,14 @@ const MIN_SIN_BETWEEN_TANGENTS: f64 = 0.4;
 /// The fewest points of the grid at which a moved patch's normal must be readable before and after to say it has not
 /// turned over (of 25).
 const MIN_JUDGED: usize = 4;
+/// The fewest points of the grid at which a patch's normal must be read before the snap for the patch to count as
+/// sound (and so be held to the absolute test alone): a majority of the `(MOVED_GRID + 1)^2` = 25 (owner decision of
+/// 2026-11-30). A patch whose normal can be read at fewer points is mostly sliver or collapsed side, where a normal
+/// flips for a move of hundredths of a millimetre; such a patch is also taken when the snap leaves it no worse
+/// ([`no_worse`]). Measured at `main` 3000f96 against the bound of [`MIN_JUDGED`] (4) before: the merged faces whose
+/// border could not be snapped went from 3 to 2 on scan 6, 4 to 2 on scan 11 and 2 to 0 on scan 12 (the largest gap
+/// of a merged border there from 0.174 mm to 0.001), with the same analytic faces and share within the tolerance.
+const MIN_SOUND_READ: usize = (MOVED_GRID + 1) * (MOVED_GRID + 1) / 2 + 1;
 /// A patch with fewer judged points passes if no point moved more than this share of the patch's width: a patch
 /// turns over only when it moves by about its own size.
 const MAX_UNJUDGED_MOVE: f64 = 0.25;
@@ -572,12 +580,13 @@ fn width(points: &[V]) -> f64 {
     sides[1]
 }
 
-/// Was a patch sound before the snap: its normal read at [`MIN_JUDGED`] points of the grid or more, all of them on the
-/// side of their mean? A sound patch is held to the absolute test of [`moved_patch_ok`]: no move may turn it anywhere.
+/// Was a patch sound before the snap: its normal read at [`MIN_SOUND_READ`] points of the grid or more (a majority),
+/// all of them on the side of their mean? A sound patch is held to the absolute test of [`moved_patch_ok`]: no move
+/// may turn it anywhere.
 fn sound_before(normals: &[Option<V>]) -> bool {
     let read: Vec<V> = normals.iter().flatten().copied().collect();
     let Some(mean) = unit(read.iter().fold([0.0; 3], |s, n| add(s, *n))) else { return false };
-    read.len() >= MIN_JUDGED && read.iter().all(|n| dot(*n, mean) >= MIN_TURN_DOT)
+    read.len() >= MIN_SOUND_READ && read.iter().all(|n| dot(*n, mean) >= MIN_TURN_DOT)
 }
 
 /// A patch that moved: no point of it farther than `max_move` from where it was, still facing the way it did,
@@ -592,17 +601,25 @@ fn moved_patch_ok(before: &Brep, after: &Brep, changed: &Changed, max_move: f64)
     // (a NaN displacement is no displacement `max` would see: every one is checked)
     let near = a.len() == b.len() && a.iter().zip(&b).all(|(p, q)| norm(sub(*p, *q)) <= max_move * (1.0 + 1e-9));
     let facing = match (normals_at_grid(before, face, MOVED_GRID), normals_at_grid(after, face, MOVED_GRID)) {
-        // A patch that was already broken before the snap (its normal unreadable or disagreeing with itself) cannot
-        // be judged by whether each normal kept its sign: where it can be read at all, it flips for a move of
-        // hundredths of a millimetre, and where it cannot, the absolute test refuses any move of more than a quarter
-        // of the patch's width. Measured on scans 4, 6 and 10: every neighbour that refused a snap had at most one
-        // readable normal of 25, moved 0.30 to 1.13 of its width, and its area vector never turned (dot 0.42 to
-        // 1.00). Such a patch is also taken when the snap does not make it worse ([`no_worse`]); a sound patch keeps
-        // the absolute test alone, so a snap never turns a sound patch over.
-        (Some(n0), Some(n1)) => turned_nowhere(&n0, &n1, far, &a) || (!sound_before(&n0) && no_worse(&n0, &n1, &a, &b)),
+        (Some(n0), Some(n1)) => facing_ok(&n0, &n1, far, (&a, &b)),
         _ => false,
     };
     near && facing && borders_follow_edges(after, face, &changed.edges)
+}
+
+/// Does a moved patch still face the way it did: its normals at the grid before (`n0`) and after (`n1`) the move,
+/// the farthest any of its samples moved (`far`), and its samples before and after.
+///
+/// A patch that was not sound before the snap (its normal read at under a majority of the grid, or disagreeing with
+/// itself) cannot be judged by whether each normal kept its sign: where it can be read at all, it flips for a move of
+/// hundredths of a millimetre, and where it cannot, the absolute test refuses any move of more than a quarter of the
+/// patch's width. Measured on scans 4, 6 and 10: every neighbour that refused a snap had at most one readable normal of
+/// 25, moved 0.30 to 1.13 of its width, and its area vector never turned (dot 0.42 to 1.00). Such a patch is also taken
+/// when the snap does not make it worse ([`no_worse`]); a sound patch keeps the absolute test alone, so a snap never
+/// turns a sound patch over.
+fn facing_ok(n0: &[Option<V>], n1: &[Option<V>], far: f64, samples: (&[V], &[V])) -> bool {
+    let (a, b) = samples;
+    turned_nowhere(n0, n1, far, a) || (!sound_before(n0) && no_worse(n0, n1, a, b))
 }
 
 /// The absolute test of a moved patch: its normal kept its sign at every point of the grid read before and after. A

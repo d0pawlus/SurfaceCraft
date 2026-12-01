@@ -368,3 +368,44 @@ fn a_row_of_cells_squeezed_to_almost_nothing_counts_as_degenerate() {
     let squeezed = grid(|u, v| p(if u > 0.8 { 0.75 + 0.25e-12 } else { u }, v, 0.0));
     assert!(!no_worse(&unreadable(), &unreadable(), &flat, &squeezed));
 }
+
+/// A unit normal tilted from +z towards +y by `deg` degrees.
+fn tilted_normal(deg: f64) -> V {
+    let (s, c) = deg.to_radians().sin_cos();
+    p(0.0, s, c)
+}
+
+/// The normals of the grid with the first `read` of them readable: the first three tilted by `deg`, the rest +z.
+fn normals_read_at(read: usize, deg: f64) -> Vec<Option<V>> {
+    (0..(MOVED_GRID + 1) * (MOVED_GRID + 1))
+        .map(|k| (k < read).then(|| if k < 3 { tilted_normal(deg) } else { p(0.0, 0.0, 1.0) }))
+        .collect()
+}
+
+/// A patch counts as sound before the snap only when its normal can be read at a majority of the grid (13 of 25),
+/// all of it one way; at 12 it is judged as broken, whatever the 12 say.
+#[test]
+fn a_patch_is_sound_before_the_snap_only_when_a_majority_of_its_normals_can_be_read() {
+    assert_eq!(MIN_SOUND_READ, 13, "a majority of the 25 points of the grid");
+    assert!(sound_before(&normals_read_at(25, 0.0)), "read everywhere, all one way");
+    assert!(sound_before(&normals_read_at(13, 0.0)), "read at 13 of 25");
+    assert!(!sound_before(&normals_read_at(12, 0.0)), "read at 12 of 25");
+    assert!(!sound_before(&normals_read_at(4, 0.0)), "read at 4 of 25 (sound under the bound before)");
+}
+
+/// A sound patch keeps the absolute test alone, so a snap never turns it over, even where "no worse" would take the
+/// move: three normals tilted 80 degrees from the patch's area vector turn to -20 degrees (each by 100 degrees, so
+/// the absolute test refuses) while every normal and cell stays on the side of the area vector (so "no worse" takes
+/// it). Read at 13 of 25 points the patch is sound and the move is refused; read at 12 it is not, and the move is
+/// taken because it leaves the patch no worse.
+#[test]
+fn a_snap_that_turns_a_normal_of_a_sound_patch_is_refused_even_when_it_is_no_worse() {
+    let flat = grid(|u, v| p(u, v, 0.0));
+    for (read, sound) in [(13, true), (12, false)] {
+        let (n0, n1) = (normals_read_at(read, 80.0), normals_read_at(read, -20.0));
+        assert!(!turned_nowhere(&n0, &n1, 0.0, &flat), "read at {read}: the absolute test refuses the turn");
+        assert!(no_worse(&n0, &n1, &flat, &flat), "read at {read}: the move leaves the patch no worse");
+        assert_eq!(sound_before(&n0), sound, "read at {read}");
+        assert_eq!(facing_ok(&n0, &n1, 0.0, (&flat, &flat)), !sound, "read at {read}");
+    }
+}
