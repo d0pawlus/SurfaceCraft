@@ -29,6 +29,13 @@ are pull requests in <https://github.com/d0pawlus/SurfaceCraft>.
   `scan.to_solid` have `reason_code`, and skipped attempts have `code`. Free text (errors of the kernel and libraries) has the one code
   `kernel_error`, with the text as its only value. `app.describe` on an unknown id now says "no such command" (code `no_such_command`) instead of "unknown command".
 
+### Fixed
+
+- Nightly builds run again: GitHub started the scheduled runs hours late and a check for 04:00 Warsaw
+  time skipped every one of them since 2026-11-25 (#185).
+- The macOS disk image is created with an explicit size and up to three attempts; the first v0.4.0
+  build stopped with "No space left on device" (#185).
+
 ## [0.4.0] - 2026-12-01
 
 Fifteen days and thirteen merged pull requests after 0.3.0. The release closes two gaps that 0.3.0
