@@ -13,6 +13,9 @@ pub struct Obs {
     pub pushes: u64,
     /// Steps that can be undone now.
     pub len: usize,
+    /// The most steps the history keeps: at that length a new step drops the oldest, so the
+    /// length does not grow.
+    pub limit: usize,
 }
 
 /// A step of the wizard.
@@ -212,6 +215,8 @@ pub enum Action {
     RejectPair,
     /// Propose the current pair again.
     RetryPair,
+    /// Propose the global poses again (after the proposal was dropped).
+    RetryGlobal,
     /// Show another pose of the current pair (0 is the best).
     ChoosePose(usize),
     /// Change where the global alignment starts from.

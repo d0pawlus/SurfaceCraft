@@ -57,6 +57,18 @@ impl History {
         self.pushes
     }
 
+    /// Steps that can be undone now (the length of [`History::undo_labels`], without building it).
+    #[must_use]
+    pub fn undo_len(&self) -> usize {
+        self.undo.len()
+    }
+
+    /// The most undo steps kept: at this length a new step drops the oldest.
+    #[must_use]
+    pub fn depth(&self) -> usize {
+        self.depth
+    }
+
     /// Times the history was cleared: it changes when the document is replaced.
     #[must_use]
     pub fn epoch(&self) -> u64 {

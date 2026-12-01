@@ -409,3 +409,47 @@ fn a_scan_turned_inside_out_is_refused_and_merging_anyway_is_not_offered() {
     assert!(!report.warn_would_help(), "merging anyway cannot lift it");
     assert_eq!((undo_depth(&app), app.session.doc.meshes.len()), (depth, 2), "nothing was made, even with warn");
 }
+
+#[test]
+fn opening_a_document_closes_the_wizard_like_a_new_one() {
+    let (mut app, _) = app_with_scans(2);
+    let path = std::env::temp_dir().join(format!("surfacecraft-multiscan-{}.scproj", std::process::id()));
+    app.run_command("doc.save", json!({"path": path.to_string_lossy()})).unwrap();
+    app.open_multiscan();
+    app.wizard_act(Action::Next);
+    app.wizard_act(Action::AcceptPair);
+    let mut h = Harness::builder()
+        .with_size((1600.0, 1000.0))
+        .build_ui_state(|ui, app: &mut SurfaceCraftApp| app.draw(ui), app);
+    h.run();
+    assert!(h.state().wizard().is_some());
+
+    h.state_mut().run_command("doc.open", json!({"path": path.to_string_lossy()})).unwrap();
+    h.run();
+    let _ = std::fs::remove_file(&path);
+
+    assert!(h.state().wizard().is_none(), "the opened document is another one, whatever ids it reuses");
+}
+
+#[test]
+fn a_full_undo_history_through_the_real_session_still_lets_the_wizard_undo_its_step() {
+    let (mut app, ids) = app_with_scans(2);
+    // more steps than the history keeps: the oldest are dropped from here on
+    let limit = app.session.history.depth();
+    while undo_depth(&app) < limit {
+        app.run_command("mesh.transform", json!({"object": ids[0].0, "translate": [0.0, 0.0, 0.0]})).unwrap();
+    }
+    app.open_multiscan();
+    app.wizard_act(Action::Next);
+    let before = snapshot(&app);
+    app.wizard_act(Action::AcceptPair);
+    assert_eq!(undo_depth(&app), limit, "the history is full: the length does not grow");
+    assert!(!app.wizard().unwrap().stale(), "{:?}", app.wizard().unwrap().problem());
+    assert_eq!(app.wizard().unwrap().undo_steps(), 1);
+    assert_ne!(snapshot(&app), before, "the pair moved");
+
+    app.wizard_act(Action::Cancel);
+
+    assert!(app.wizard().is_none());
+    assert_eq!(snapshot(&app), before, "the wizard's own step is undone");
+}

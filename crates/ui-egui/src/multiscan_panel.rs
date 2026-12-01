@@ -5,6 +5,8 @@
 //! drawn the way an auto-align proposal is: the scans in the proposed pose, the document untouched.
 //! The step bodies are in [`steps`].
 mod steps;
+#[cfg(test)]
+mod tests;
 
 use crate::app::SurfaceCraftApp;
 use crate::camera::Camera;
@@ -54,7 +56,7 @@ impl SurfaceCraftApp {
     /// The undo history as the wizard reads it.
     fn history_obs(&self) -> Obs {
         let h = &self.session.history;
-        Obs { epoch: h.epoch(), pushes: h.pushes(), len: h.undo_labels().len() }
+        Obs { epoch: h.epoch(), pushes: h.pushes(), len: h.undo_len(), limit: h.depth() }
     }
 
     /// Does what the user did in the wizard.
@@ -78,12 +80,15 @@ impl SurfaceCraftApp {
     /// wizard goes back to `before` (it had already moved on), says why, and neither closes nor
     /// runs anything.
     fn wizard_carry_out(&mut self, effects: Effects, before: Option<Wizard>) {
-        for _ in 0..effects.undo {
+        for done in 0..effects.undo {
             if let Err(e) = self.run_command("edit.undo", Value::Null) {
                 if let Some(active) = self.multiscan.as_mut() {
                     if let Some(before) = before {
                         active.wizard = before;
                     }
+                    // the steps undone before the failure are gone from the document: the
+                    // wizard's books follow, and the error stays on screen
+                    active.wizard.partial_undo(done);
                     active.wizard.fail(e.to_string());
                 }
                 return;

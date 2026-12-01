@@ -413,6 +413,8 @@
   "wizard.reject": "Odrzuć",
   "wizard.reject.hint": "Zostaw skan na miejscu i przejdź do następnej pary.",
   "wizard.retry": "Spróbuj ponownie",
+  "wizard.propose_again": "Zaproponuj ponownie",
+  "wizard.proposal_dropped": "Dokument zmienił się od czasu propozycji (albo się nie udała), więc nie ma czego pokazać.",
   "wizard.apply": "Zastosuj",
   "wizard.apply.hint": "Przesuń skany do pokazanych ułożeń (jeden krok cofania).",
   "wizard.pick.none": "W dokumencie nie ma jeszcze żadnych siatek. Najpierw zaimportuj skany.",

@@ -163,6 +163,9 @@ impl Wizard {
             self.stale = true;
             self.problem = Some(Problem::Stale);
         } else if self.ledger.is_empty() {
+            if *history != self.mark {
+                self.drop_proposals();
+            }
             self.mark = *history;
             self.stale = false;
         } else if *history == self.mark {
@@ -175,6 +178,45 @@ impl Wizard {
             self.problem = Some(Problem::Stale);
         }
         true
+    }
+
+    /// The document changed before the wizard's first step, so a proposal made for the old state
+    /// no longer shows what applying would do: it is dropped and can be made again.
+    fn drop_proposals(&mut self) {
+        for pair in &mut self.pairs {
+            if matches!(pair.state, PairState::Proposed(_)) {
+                pair.state = PairState::Pending;
+            }
+        }
+        if matches!(self.global, GlobalState::Proposed(_)) {
+            self.global = GlobalState::Idle;
+            self.weak.clear();
+        }
+    }
+
+    /// Takes back the bookkeeping of the undo steps that did get undone (`done`, the newest ones)
+    /// when a later one failed: the ledger, the history mark and the states those steps made.
+    /// Call it on the state from before the action that asked for the undo.
+    pub fn partial_undo(&mut self, done: usize) {
+        for _ in 0..done {
+            let Some(step) = self.ledger.pop() else { break };
+            self.mark.len = self.mark.len.saturating_sub(1);
+            match step {
+                Step::Pairs => {
+                    if let Some(pair) = self.pairs.iter_mut().rev().find(|p| matches!(p.state, PairState::Accepted(_)))
+                    {
+                        pair.state = PairState::Pending;
+                    }
+                }
+                Step::Global => {
+                    if let GlobalState::Applied(r) = &self.global {
+                        self.global = GlobalState::Proposed(r.clone());
+                    }
+                }
+                Step::Merge => self.merge = MergeState::Idle,
+                Step::Pick => {}
+            }
+        }
     }
 
     /// Has something else changed the history since the wizard's last step?
@@ -292,6 +334,8 @@ impl Wizard {
             Action::AcceptPair => self.accept_pair(),
             Action::RejectPair => self.reject_pair(),
             Action::RetryPair => self.propose_next_pair(),
+            Action::RetryGlobal if self.step == Step::Global => self.propose_global(),
+            Action::RetryGlobal => Effects::default(),
             Action::ChoosePose(k) => self.choose_pose(k),
             Action::SetStart(c) => self.set_start(c),
             Action::ToggleWeak(i) => self.toggle_weak(i),
@@ -431,7 +475,7 @@ impl Wizard {
         }
         // one step more; at the depth limit the oldest is dropped, so the length may stay
         let one_more = history.pushes == self.mark.pushes + 1
-            && (history.len == self.mark.len + 1 || history.len == self.mark.len);
+            && (history.len == self.mark.len + 1 || (history.len == self.mark.len && history.len >= history.limit));
         if one_more {
             self.ledger.push(step);
             self.mark = *history;

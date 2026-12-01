@@ -412,6 +412,22 @@ changes the document.
    `scans_misaligned`, and the refusals it cannot lift (`inverted_scan`, `opposed_normals`,
    `inconsistent_winding`) show their remedy.
 
+Choices the wizard makes, and why:
+
+- Each scan is aligned onto the one before it in the list (a chain), not onto the first: it follows
+  the order the scans were taken in, which is also the neighbours-first order of `align.global`, and a
+  scan that does not overlap the first can still be placed through its neighbour.
+- Next on the global step without applying skips it. Scans already aligned by hand, or a global
+  alignment that came back partial, can go straight to the merge; the hint under Apply says so.
+- All meshes are chosen when the document has two to eight of them, so the usual case needs no
+  clicks; with more, or fewer, the choice is yours.
+- The wizard does not block the rest of the window. A command or an undo outside it after its first
+  step makes it stale (it says so and offers to close without undoing); before its first step a
+  proposal made for the old state is dropped and can be made again.
+- The scans stay visible over the merged mesh, as the command leaves them (it never changes them);
+  hide them in the object list to look at the result.
+- The ribbon entry reuses the existing "fine align" icon.
+
 Back undoes the undo steps of the step left; Cancel undoes all of them. The wizard counts the undo
 steps its own commands made and undoes only those, and only while the history still ends with them:
 if the document was changed meanwhile it says so and offers to close without undoing. A failed or

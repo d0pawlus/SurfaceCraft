@@ -22,7 +22,7 @@ fn history(n: usize) -> Obs {
 }
 
 fn obs(pushes: u64, len: usize) -> Obs {
-    Obs { epoch: 0, pushes, len }
+    Obs { epoch: 0, pushes, len, limit: 100 }
 }
 
 fn pair_outcome(verdict: &str, applied: bool) -> Value {
@@ -533,7 +533,7 @@ fn an_undo_made_outside_the_wizard_is_noticed_at_once() {
 fn another_document_is_told_from_this_one_by_its_epoch() {
     let mut w = Wizard::new(&history(0), ids(2));
     assert!(w.observe(&history(0)));
-    assert!(!w.observe(&Obs { epoch: 1, pushes: 0, len: 0 }), "new or opened document");
+    assert!(!w.observe(&Obs { epoch: 1, pushes: 0, len: 0, limit: 100 }), "new or opened document");
 }
 
 #[test]
@@ -587,4 +587,61 @@ fn a_scan_that_moves_with_an_accepted_one_is_previewed_too() {
 
     let moving: Vec<u64> = w.preview().iter().map(|(id, _)| id.0).collect();
     assert_eq!(moving, [2, 3], "the scan 2 hangs on is previewed with it (ids are positions + 1)");
+}
+
+#[test]
+fn a_proposal_made_before_the_document_changed_is_dropped_and_can_be_made_again() {
+    let mut w = Wizard::new(&history(2), ids(2));
+    let fx = w.act(Action::Next, &history(2));
+    answer(&mut w, fx, pair_outcome("unique", false), 2);
+    assert_eq!(w.preview().len(), 1);
+
+    w.observe(&history(3));
+
+    assert!(matches!(w.pairs()[0].state, PairState::Pending), "computed on the old state");
+    assert!(w.preview().is_empty());
+    let again = w.act(Action::RetryPair, &history(3));
+    assert_eq!(again.run.map(|r| r.purpose), Some(Purpose::ProposePair(0)));
+
+    // the same for the global proposal while the wizard has made no step (the pair was rejected)
+    let mut g = Wizard::new(&history(2), ids(2));
+    let fx = g.act(Action::Next, &history(2));
+    answer(&mut g, fx, pair_outcome("unique", false), 2);
+    let fx = g.act(Action::RejectPair, &history(2));
+    assert_eq!(fx, Effects::default());
+    let fx = g.act(Action::Next, &history(2));
+    answer(&mut g, fx, global_outcome("partial", false, &[(true, true), (true, true)]), 2);
+    assert!(matches!(g.global(), GlobalState::Proposed(_)));
+    g.observe(&history(3));
+    assert!(matches!(g.global(), GlobalState::Idle));
+    assert_eq!(g.act(Action::RetryGlobal, &history(3)).run.map(|r| r.purpose), Some(Purpose::ProposeGlobal));
+}
+
+#[test]
+fn an_equal_length_counts_as_a_new_step_only_at_the_depth_limit() {
+    let mut w = Wizard::new(&obs(10, 5), ids(2));
+    let fx = w.act(Action::Next, &obs(10, 5));
+    answer(&mut w, fx, pair_outcome("unique", false), 0);
+    let fx = w.act(Action::AcceptPair, &obs(10, 5));
+    let request = fx.run.expect("applied");
+
+    // a step was made but the length did not grow, far below the limit: something else is going on
+    w.on_result(request.purpose, Ok(pair_outcome("unique", true)), &obs(11, 5));
+
+    assert!(w.stale(), "{:?}", w.problem());
+}
+
+#[test]
+fn undo_steps_that_did_get_undone_before_a_failure_leave_the_books_right() {
+    let mut w = after_pairs(true);
+    assert_eq!(w.undo_steps(), 2);
+
+    w.partial_undo(1);
+
+    assert_eq!(w.undo_steps(), 1);
+    assert!(!matches!(w.pairs()[1].state, PairState::Accepted(_)));
+    assert!(matches!(w.pairs()[0].state, PairState::Accepted(_)), "the older pair is still applied");
+    assert!(w.observe(&obs(4, 3)), "the history the document has now");
+    assert!(!w.stale());
+    assert_eq!(w.act(Action::Cancel, &obs(4, 3)), Effects { undo: 1, close: true, ..Effects::default() });
 }

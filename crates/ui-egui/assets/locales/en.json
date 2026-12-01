@@ -413,6 +413,8 @@
   "wizard.reject": "Reject",
   "wizard.reject.hint": "Leave the scan where it is and go on to the next pair.",
   "wizard.retry": "Try again",
+  "wizard.propose_again": "Propose again",
+  "wizard.proposal_dropped": "The document changed since the proposal was made (or it failed), so there is none to show.",
   "wizard.apply": "Apply",
   "wizard.apply.hint": "Move the scans to the positions shown (one undo step).",
   "wizard.pick.none": "There are no meshes in the document yet. Import the scans first.",

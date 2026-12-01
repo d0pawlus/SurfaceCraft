@@ -162,6 +162,12 @@ impl SurfaceCraftApp {
                     }
                 });
             }
+            PairState::Pending => {
+                ui.weak(t("wizard.proposal_dropped"));
+                if ui.button(t("wizard.propose_again")).clicked() {
+                    action = Some(Action::RetryPair);
+                }
+            }
             _ => {}
         }
         action
@@ -190,7 +196,12 @@ impl SurfaceCraftApp {
             return None;
         }
         match wizard.global() {
-            GlobalState::Idle => {}
+            GlobalState::Idle => {
+                ui.weak(t("wizard.proposal_dropped"));
+                if ui.button(t("wizard.propose_again")).clicked() {
+                    action = Some(Action::RetryGlobal);
+                }
+            }
             GlobalState::Proposed(r) => action = self.global_report_body(ui, wizard, r, false).or(action),
             GlobalState::Applied(r) => action = self.global_report_body(ui, wizard, r, true).or(action),
         }
