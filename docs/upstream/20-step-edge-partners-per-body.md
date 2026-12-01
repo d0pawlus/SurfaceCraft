@@ -21,7 +21,7 @@ vertices and `N` entities costs `B x N` steps, and since `N` grows with `B` it i
 `meet(a, b)` is reached from `Builder::bound` for each pair of consecutive uses of an EDGE_LOOP (and last to first), and is cheap when
 the two ends are one vertex (`find(a) == find(b)`). It reaches `edge_between` only when they are two different VERTEX_POINT entities
 whose points coincide (`vertex_meet::points_meet` accepts them). A file writes a corner that way when every EDGE_CURVE has VERTEX_POINTs
-of its own, which exporters of several systems do.
+of its own.
 
 ## Measured
 
