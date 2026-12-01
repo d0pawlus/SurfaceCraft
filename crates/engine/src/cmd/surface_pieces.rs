@@ -7,6 +7,7 @@
 use super::surface_fit::GapOut;
 use super::surface_mask::Mask;
 use super::{CmdError, CmdResult};
+use crate::messages as msg;
 use surfacecraft_fit::charts::{SplitParams, shared_vertices, split_charts};
 use surfacecraft_fit::resample::{HeightGrid, height_grid};
 use surfacecraft_geom::{Bvh, Mesh, Point3, Vec3};
@@ -147,7 +148,7 @@ fn select_net(grid: &HeightGrid, pts: &[Point3], st: &Settings) -> CmdResult<Net
         }
     }
     if tried.last().is_some_and(|n| n.full && n.stats.1 <= st.tol) {
-        return tried.pop().ok_or_else(|| CmdError::Failed("no surface could be fitted".into()));
+        return tried.pop().ok_or_else(|| CmdError::failed(msg::surface::NO_SURFACE_COULD_BE_FITTED, []));
     }
     let floor = tried.iter().map(|n| n.probe_max).fold(f64::INFINITY, f64::min);
     let mut best: Option<Net> = None;
@@ -160,7 +161,7 @@ fn select_net(grid: &HeightGrid, pts: &[Point3], st: &Settings) -> CmdResult<Net
             best = Some(net);
         }
     }
-    best.ok_or_else(|| CmdError::Failed("no surface could be fitted".into()))
+    best.ok_or_else(|| CmdError::failed(msg::surface::NO_SURFACE_COULD_BE_FITTED, []))
 }
 
 /// The ids of the points (`pts[k]` is vertex `ids[k]`) whose projection onto `srf` works; all of

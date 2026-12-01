@@ -1,6 +1,7 @@
 //! Tests of `pipeline_auto.rs`.
 use super::super::{DeviationSummary, ScanSummary};
 use super::*;
+use crate::cmd::CmdError;
 use crate::cmd::body::BodyOut;
 use surfacecraft_doc::ObjectId;
 

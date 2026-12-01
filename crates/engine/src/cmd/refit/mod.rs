@@ -8,6 +8,7 @@
 //!   (nearest face whose normal faces the point), and each analytic face is moved along its
 //!   normal by a regularised amount; the kernel rebuilds the solid.
 use super::{CmdError, CmdResult, CommandSpec, ObjRef};
+use crate::messages as msg;
 use crate::{Session, command};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -28,17 +29,21 @@ const MAX_POINTS: usize = 200_000;
 
 fn positive(v: Option<f64>, default: f64, what: &str) -> CmdResult<f64> {
     let v = v.unwrap_or(default);
-    if v.is_finite() && v > 0.0 { Ok(v) } else { Err(CmdError::Params(format!("{what} must be a positive number"))) }
+    if v.is_finite() && v > 0.0 {
+        Ok(v)
+    } else {
+        Err(CmdError::params(msg::common::MUST_BE_A_POSITIVE_NUMBER, [what.to_string()]))
+    }
 }
 
 /// The scan's vertices and unit vertex normals (zero when unknown), thinned to `max_points`.
 fn scan_points(s: &Session, mesh: &ObjRef, max_points: usize) -> CmdResult<(Vec<Point3>, Vec<Vec3>)> {
     let id = mesh.resolve(s, ObjectKind::Mesh)?;
-    let m = s.doc.mesh(id).ok_or_else(|| CmdError::Params(format!("no mesh {id}")))?;
+    let m = s.doc.mesh(id).ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [id.to_string()]))?;
     let normals = m.mesh.vertex_normals();
     let n = m.mesh.positions.len();
     if n == 0 {
-        return Err(CmdError::Params("the scan has no points".into()));
+        return Err(CmdError::params(msg::refit::THE_SCAN_HAS_NO_POINTS, []));
     }
     let stride = n.div_ceil(max_points.clamp(1, MAX_POINTS));
     let mut pts = Vec::new();
@@ -52,7 +57,7 @@ fn scan_points(s: &Session, mesh: &ObjRef, max_points: usize) -> CmdResult<(Vec<
         }
     }
     if pts.is_empty() {
-        return Err(CmdError::Params("the scan has no finite points".into()));
+        return Err(CmdError::params(msg::refit::THE_SCAN_HAS_NO_FINITE_POINTS, []));
     }
     Ok((pts, nrm))
 }

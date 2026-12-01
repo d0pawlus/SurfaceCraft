@@ -3,7 +3,7 @@
 //! other is run too (unless the caller forbids it, or the scan is too large for a second run to be
 //! worth its time), and the better result is returned. The losing attempt leaves nothing in the
 //! document, and the whole run is still one undo step.
-use super::super::{CANCELLED, CmdError, cancelled};
+use super::super::{cancelled, is_cancelled};
 use super::budget::CallBudget;
 use super::{
     CmdResult, Issue, MIN_MODELLED_SHARE, Method, NextStep, ScanSummary, Settings, ToSolidIn, ToSolidOut, Verdict,
@@ -55,6 +55,10 @@ impl Default for Limits {
 pub struct Skipped {
     /// Why.
     pub reason: String,
+    /// Why, as a stable code: `retry_off`, `too_many_triangles`, `too_many_patches` or
+    /// `budget_spent` (the call had used its extra attempts).
+    #[serde(default)]
+    pub code: String,
     /// The call that runs that method alone.
     pub call: NextStep,
 }
@@ -192,10 +196,6 @@ fn record(method: Method, result: &ToSolidOut, seconds: f64) -> Attempt {
     }
 }
 
-fn is_cancelled(e: &CmdError) -> bool {
-    matches!(e, CmdError::Failed(m) if m == CANCELLED)
-}
-
 fn method_name(m: Method) -> &'static str {
     match m {
         Method::Freeform => "freeform",
@@ -205,22 +205,31 @@ fn method_name(m: Method) -> &'static str {
 }
 
 /// The reason not to run a second attempt, with the call that forces it.
-fn skip_reason(plan: &Plan, first: &ToSolidOut) -> Option<String> {
+fn skip_reason(plan: &Plan, first: &ToSolidOut) -> Option<(&'static str, String)> {
     if !plan.retry {
-        return Some("`retry` is false".to_string());
+        return Some(("retry_off", "`retry` is false".to_string()));
     }
     if plan.triangles > plan.limits.max_triangles {
-        return Some(format!(
-            "the scan has {} triangles, more than the {} a second attempt is worth",
-            plan.triangles, plan.limits.max_triangles
+        return Some((
+            "too_many_triangles",
+            format!(
+                "the scan has {} triangles, more than the {} a second attempt is worth",
+                plan.triangles, plan.limits.max_triangles
+            ),
         ));
     }
     first.patches.filter(|&p| p >= plan.limits.max_patches).map(|p| {
-        format!("the first result has {p} patches, at least the {} a second attempt is worth", plan.limits.max_patches)
+        (
+            "too_many_patches",
+            format!(
+                "the first result has {p} patches, at least the {} a second attempt is worth",
+                plan.limits.max_patches
+            ),
+        )
     })
 }
 
-fn skipped_attempt(plan: &Plan, method: Method, reason: String) -> Attempt {
+fn skipped_attempt(plan: &Plan, method: Method, (code, reason): (&str, String)) -> Attempt {
     let call = step(
         "scan.to_solid",
         json!({"scan": plan.scan.0, "method": method_name(method), "tolerance": plan.tolerance}),
@@ -233,7 +242,7 @@ fn skipped_attempt(plan: &Plan, method: Method, reason: String) -> Attempt {
         seconds: 0.0,
         returned: false,
         error: None,
-        skipped: Some(Skipped { reason, call }),
+        skipped: Some(Skipped { reason, code: code.to_string(), call }),
     }
 }
 
@@ -283,9 +292,10 @@ fn order(plan: &Plan) -> (Method, Method) {
 /// The reason the second method is not run, if there is one. Only a method that wraps (freeform,
 /// hybrid) is an extra attempt of the call's budget (the primitives method makes no wrap and costs
 /// nothing), so only those draw from it.
-fn refusal(plan: &Plan, first: &ToSolidOut, second: Method) -> Option<String> {
-    skip_reason(plan, first)
-        .or_else(|| (second != Method::Primitives && !plan.budget.draw()).then(|| plan.budget.refusal()))
+fn refusal(plan: &Plan, first: &ToSolidOut, second: Method) -> Option<(&'static str, String)> {
+    skip_reason(plan, first).or_else(|| {
+        (second != Method::Primitives && !plan.budget.draw()).then(|| (CallBudget::REFUSAL_CODE, plan.budget.refusal()))
+    })
 }
 
 /// Runs the attempts of `auto` with `exec` (one method on the document) and returns the best: the
@@ -382,9 +392,9 @@ fn hybrid_attempt(
         Err(e) if is_cancelled(&e) => return Err(e),
         Err(e) => {
             s.doc = after_best;
-            let mut failed = skipped_attempt(plan, Method::Hybrid, String::new());
+            let mut failed = skipped_attempt(plan, Method::Hybrid, ("error", String::new()));
             failed.skipped = None;
-            failed.error = Some(short(message_of(&e)));
+            failed.error = Some(short(&message_of(&e)));
             failed.seconds = timer.seconds();
             attempts.push(failed);
             return Ok(ToSolidReport { result: best, attempts });
@@ -426,9 +436,9 @@ fn second_attempt(
         Err(e) => {
             // a second method that errors is no better than the first result: keep that, say why
             s.doc = after_first;
-            let mut failed = skipped_attempt(plan, second, String::new());
+            let mut failed = skipped_attempt(plan, second, ("error", String::new()));
             failed.skipped = None;
-            failed.error = Some(short(message_of(&e)));
+            failed.error = Some(short(&message_of(&e)));
             failed.seconds = timer.seconds();
             return Ok(ToSolidReport { result: first_result, attempts: vec![first_record, failed] });
         }

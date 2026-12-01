@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use surfacecraft_engine::{EngineError, Finished, Job, JobPoll, Session, cmd};
+use surfacecraft_engine::{EngineError, Finished, Job, JobPoll, Session};
 
 /// Longest a test waits for a job.
 const PATIENCE: Duration = Duration::from_secs(300);
@@ -87,7 +87,7 @@ fn a_cancelled_segmentation_stops_early_and_leaves_no_trace_in_the_document() {
     let started = Instant::now();
     let done = finish(&job);
 
-    assert_eq!(done.result, Err(EngineError::Failed(cmd::CANCELLED.into())));
+    assert_eq!(done.result, Err(EngineError::Cancelled));
     assert!(done.session.doc.regions.is_empty(), "a cancelled command is rolled back");
     assert_eq!(done.session.history.undo_labels(), ["mesh.synth"], "no undo step for the command");
     assert!(started.elapsed() < Duration::from_secs(20), "cancelling took {:?}", started.elapsed());
@@ -109,7 +109,7 @@ fn a_cancelled_command_is_noted_in_the_log_only() {
     s.note_cancelled("region.auto_segment", json!({"mesh": "scan"}));
     let last = s.log.last().unwrap();
     assert_eq!((last.command.as_str(), last.ok), ("region.auto_segment", false));
-    assert_eq!(last.outcome, json!({"kind": "failed", "message": "cancelled"}));
+    assert_eq!(last.outcome, json!({"kind": "failed", "message": "cancelled", "code": "cancelled", "args": []}));
     assert_eq!(s.doc.summaries(), before);
     assert_eq!(s.history.undo_labels(), ["mesh.synth"]);
 }
@@ -157,7 +157,7 @@ fn the_other_long_loops_stop_when_cancelled() {
         ("mesh.smooth", json!({"object": "scan", "iterations": 20})),
         ("region.auto_segment", json!({"mesh": "scan"})),
     ] {
-        assert_eq!(s.execute(id, params), Err(EngineError::Failed(cmd::CANCELLED.into())), "{id}");
+        assert_eq!(s.execute(id, params), Err(EngineError::Cancelled), "{id}");
         assert_eq!(s.doc.summaries(), before, "{id} left the document alone");
     }
 }
@@ -171,7 +171,7 @@ fn a_cancelled_command_writes_no_file() {
 
     let mut s = bracket();
     s.cancel.cancel();
-    assert_eq!(s.execute("doc.save", params.clone()), Err(EngineError::Failed(cmd::CANCELLED.into())));
+    assert_eq!(s.execute("doc.save", params.clone()), Err(EngineError::Cancelled));
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "neither the file nor a partial one");
 
     // a command that was not cancelled leaves the file and nothing beside it

@@ -4,6 +4,7 @@
 use super::deviation::{CHORD_BOUNDS, NOISE_PRIMITIVE_MM, NOISE_WARNING_MM, REACH, TOLERANCE, positive, yes};
 use super::mesh::size_check;
 use super::{CmdError, CmdResult, CommandSpec, ObjRef};
+use crate::messages as msg;
 use crate::{Session, command};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -281,7 +282,11 @@ fn hole_list(mesh: &Mesh, loops: &[Vec<u32>]) -> Vec<HoleOut> {
 
 pub(crate) fn scan_qa(s: &Session, i: QaIn) -> CmdResult<QaOut> {
     let id = i.object.resolve(s, ObjectKind::Mesh)?;
-    let mesh = s.doc.mesh(id).map(|m| m.mesh.clone()).ok_or_else(|| CmdError::Params(format!("no mesh {id}")))?;
+    let mesh = s
+        .doc
+        .mesh(id)
+        .map(|m| m.mesh.clone())
+        .ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [id.to_string()]))?;
     let valid = mesh.validate().is_ok();
     let census = edge_census(&mesh);
     let pieces = components(&mesh);
@@ -347,8 +352,11 @@ fn face_of(tri_face: &[u32], t: Option<usize>) -> Option<usize> {
 pub(crate) fn compare(s: &Session, i: CompareIn) -> CmdResult<CompareOut> {
     let body_id = i.body.resolve(s, ObjectKind::Body)?;
     let scan_id = i.scan.resolve(s, ObjectKind::Mesh)?;
-    let scan =
-        s.doc.mesh(scan_id).map(|m| m.mesh.clone()).ok_or_else(|| CmdError::Params(format!("no mesh {scan_id}")))?;
+    let scan = s
+        .doc
+        .mesh(scan_id)
+        .map(|m| m.mesh.clone())
+        .ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [scan_id.to_string()]))?;
     compare_points(s, body_id, scan_id, &scan, &i)
 }
 
@@ -378,7 +386,7 @@ pub(crate) fn compare_points_with(
     let tol = positive(i.tolerance.unwrap_or(TOLERANCE), "tolerance")?;
     let maxd = positive(i.max_distance.unwrap_or(REACH), "max_distance")?;
     let chord = chord_of(i.chord, tol)?;
-    let b = s.doc.body(body_id).ok_or_else(|| CmdError::Params(format!("no body {body_id}")))?;
+    let b = s.doc.body(body_id).ok_or_else(|| CmdError::params(msg::common::NO_BODY, [body_id.to_string()]))?;
     let TopoMesh { mesh, tri_face, .. } = tessellate_topo(&b.brep, Some(chord))?;
     // the face count only: `body_out` would integrate the volume of every patch (0.7 ms each)
     let faces = surfacecraft_kernel::solid::counts(&b.brep).faces;

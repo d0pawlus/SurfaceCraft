@@ -1,6 +1,7 @@
 //! `app.*`: introspection of the command set (used by the CLI, the palette and MCP), batches of
 //! commands; `guide.*`: the task guides, embedded at compile time.
 use super::{CmdError, CmdResult, CommandSpec, find, registry};
+use crate::messages as msg;
 use crate::{Session, command};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -77,7 +78,7 @@ pub struct DescribeOut {
 }
 
 fn describe(_s: &mut Session, i: DescribeIn) -> CmdResult<DescribeOut> {
-    let c = find(&i.id).ok_or_else(|| CmdError::Params(format!("unknown command `{}`", i.id)))?;
+    let c = find(&i.id).ok_or_else(|| CmdError::params(msg::app::NO_SUCH_COMMAND, [i.id.to_string()]))?;
     Ok(DescribeOut { command: info(c), input_schema: (c.input)(), output_schema: (c.output)() })
 }
 
@@ -162,7 +163,7 @@ fn read_guide(_s: &mut Session, i: GuideIn) -> CmdResult<GuideOut> {
     };
     let Some((id, md)) = GUIDES.iter().find(|(id, _)| *id == topic.as_str()) else {
         let ids: Vec<&str> = GUIDES.iter().map(|(id, _)| *id).collect();
-        return Err(CmdError::Params(format!("no guide `{topic}`; guides: {}", ids.join(", "))));
+        return Err(CmdError::params(msg::app::NO_GUIDE_GUIDES, [topic.to_string(), ids.join(", ")]));
     };
     let mut info = guide_info(id, md);
     info.markdown = Some((*md).to_string());
@@ -226,14 +227,14 @@ pub struct BatchOut {
 /// The batch is checked first: an unknown command or a nested `app.batch` runs nothing.
 fn batch(s: &mut Session, i: BatchIn) -> CmdResult<BatchOut> {
     if i.commands.len() > MAX_BATCH_STEPS {
-        return Err(CmdError::Params(format!("a batch has at most {MAX_BATCH_STEPS} steps")));
+        return Err(CmdError::params(msg::app::A_BATCH_HAS_AT_MOST_STEPS, [MAX_BATCH_STEPS.to_string()]));
     }
     for (k, st) in i.commands.iter().enumerate() {
         if st.command == "app.batch" {
-            return Err(CmdError::Params(format!("step {k}: app.batch cannot run inside app.batch")));
+            return Err(CmdError::params(msg::app::STEP_APP_BATCH_CANNOT_RUN_INSIDE, [k.to_string()]));
         }
         if find(&st.command).is_none() {
-            return Err(CmdError::Params(format!("step {k}: unknown command `{}`", st.command)));
+            return Err(CmdError::params(msg::app::STEP_UNKNOWN_COMMAND, [k.to_string(), st.command.to_string()]));
         }
     }
     let total = i.commands.len();

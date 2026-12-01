@@ -5,12 +5,17 @@ use serde::de::{self, IgnoredAny, MapAccess, Visitor};
 use std::collections::BTreeMap;
 
 /// The catalogue files of `assets/locales`, with their raw text.
-const LOCALES: [(&str, &str); 4] = [
+const LOCALES: [(&str, &str); 6] = [
     ("en.json", include_str!("../assets/locales/en.json")),
     ("pl.json", include_str!("../assets/locales/pl.json")),
     ("hints.pl.json", include_str!("../assets/locales/hints.pl.json")),
     ("errors.pl.json", include_str!("../assets/locales/errors.pl.json")),
+    ("messages.en.json", include_str!("../assets/locales/messages.en.json")),
+    ("messages.pl.json", include_str!("../assets/locales/messages.pl.json")),
 ];
+
+/// The files that stay sorted by key: the message catalogues, which several branches add to.
+const SORTED: [&str; 3] = ["errors.pl.json", "messages.en.json", "messages.pl.json"];
 
 /// The top-level keys of a JSON object, in the order they appear in the text (repeats included).
 struct KeysInOrder(Vec<String>);
@@ -64,22 +69,25 @@ fn first_out_of_order(keys: &[String]) -> Option<(&str, &str)> {
     keys.windows(2).find(|w| w[0] >= w[1]).map(|w| (w[0].as_str(), w[1].as_str()))
 }
 
-/// `errors.pl.json` stays sorted by key, so that a new template lands in one place and a merge of two
-/// branches that both add templates conflicts only where they really touch. The lookup does not read
-/// the order (`i18n::compile_templates` sorts the templates by specificity itself), so this is a
-/// matter of the file, not of the translation chosen.
+/// The message catalogues stay sorted by key (`errors.pl.json` by English template, `messages.*.json`
+/// by code), so that a new entry lands in one place and a merge of two branches that both add entries
+/// conflicts only where they really touch. The lookup does not read the order
+/// (`i18n::compile_templates` sorts the templates by specificity itself), so this is a matter of the
+/// files, not of the translation chosen.
 #[test]
-fn errors_pl_json_is_sorted_by_key() {
-    let (_, text) = LOCALES.iter().find(|(file, _)| *file == "errors.pl.json").expect("the file is listed");
-    let keys: KeysInOrder = serde_json::from_str(text).expect("a JSON object");
-    assert!(keys.0.len() > 200, "the catalogue was read: {} keys", keys.0.len());
-    let broken = first_out_of_order(&keys.0);
-    assert!(
-        broken.is_none(),
-        "keys must be in byte order, without repeats; {:?} is followed by {:?}",
-        broken.map(|b| b.0),
-        broken.map(|b| b.1)
-    );
+fn the_message_catalogues_are_sorted_by_key() {
+    for name in SORTED {
+        let (_, text) = LOCALES.iter().find(|(file, _)| *file == name).expect("the file is listed");
+        let keys: KeysInOrder = serde_json::from_str(text).expect("a JSON object");
+        assert!(keys.0.len() > 200, "{name} was read: {} keys", keys.0.len());
+        let broken = first_out_of_order(&keys.0);
+        assert!(
+            broken.is_none(),
+            "{name}: keys must be in byte order, without repeats; {:?} is followed by {:?}",
+            broken.map(|b| b.0),
+            broken.map(|b| b.1)
+        );
+    }
 }
 
 #[test]

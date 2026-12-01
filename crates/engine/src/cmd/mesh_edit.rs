@@ -2,6 +2,7 @@
 //! acts on the working copy while the mesh has one (see `mesh.working_*`), else on the original.
 use super::mesh_folds::FoldsOut;
 use super::{CmdError, CmdResult, CommandSpec, ObjRef};
+use crate::messages as msg;
 use crate::{Session, command};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -121,7 +122,7 @@ fn edit_mesh(
     f: impl FnOnce(&mut Mesh, &mut EditOut) -> CmdResult<()>,
 ) -> CmdResult<EditOut> {
     let id = object.resolve(s, ObjectKind::Mesh)?;
-    let obj = s.doc.mesh(id).ok_or_else(|| CmdError::Params(format!("no mesh {id}")))?;
+    let obj = s.doc.mesh(id).ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [id.to_string()]))?;
     let working = obj.is_working();
     let mut m: Mesh = (**obj.editable()).clone();
     let mut o = EditOut {
@@ -163,7 +164,7 @@ pub(crate) fn edit_geometry(s: &mut Session, object: &ObjRef, f: impl FnOnce(&mu
 
 /// Stores `m` as the geometry edits act on (see [`edit_mesh`]).
 fn store_editable(s: &mut Session, id: ObjectId, m: Mesh) -> CmdResult<()> {
-    let obj = s.doc.mesh_mut(id).ok_or_else(|| CmdError::Params(format!("no mesh {id}")))?;
+    let obj = s.doc.mesh_mut(id).ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [id.to_string()]))?;
     *obj.editable_mut() = Arc::new(m);
     Ok(())
 }
@@ -172,7 +173,7 @@ fn positive(v: Option<f64>, name: &str, default: f64) -> CmdResult<f64> {
     match v {
         None => Ok(default),
         Some(x) if x.is_finite() && x > 0.0 => Ok(x),
-        Some(_) => Err(CmdError::Params(format!("{name} must be a positive number"))),
+        Some(_) => Err(CmdError::params(msg::common::MUST_BE_A_POSITIVE_NUMBER, [name.to_string()])),
     }
 }
 
@@ -180,7 +181,7 @@ fn fraction(v: Option<f64>, name: &str, default: f64) -> CmdResult<f64> {
     match v {
         None => Ok(default),
         Some(x) if x.is_finite() && (0.0..=1.0).contains(&x) => Ok(x),
-        Some(_) => Err(CmdError::Params(format!("{name} must be in [0, 1]"))),
+        Some(_) => Err(CmdError::params(msg::mesh::VALUE_OUT_OF_RANGE_0_1, [name.to_string()])),
     }
 }
 
@@ -223,7 +224,7 @@ pub(crate) fn clean(s: &mut Session, i: CleanIn) -> CmdResult<EditOut> {
     let frac = fraction(i.min_component_fraction, "min_component_fraction", CLEAN_COMPONENT_FRACTION)?;
     let ratio = i.outlier_ratio.unwrap_or(1.5);
     if !(ratio.is_finite() && ratio >= 0.0) {
-        return Err(CmdError::Params("outlier_ratio must be ≥ 0".into()));
+        return Err(CmdError::params(msg::mesh::OUTLIER_RATIO_NEGATIVE, []));
     }
     let fold_tolerance = positive(i.fold_tolerance, "fold_tolerance", FOLD_TOLERANCE_MM)?;
     let cancel = s.cancel.clone();
@@ -425,28 +426,28 @@ fn not_reached(reached: usize, target: usize, report: &edit::DecimateReport, max
 fn decimate(s: &mut Session, i: DecimateIn) -> CmdResult<EditOut> {
     let ratio = i.ratio.unwrap_or(0.5);
     if !(ratio.is_finite() && ratio > 0.0 && ratio <= 1.0) {
-        return Err(CmdError::Params("ratio must be in (0, 1]".into()));
+        return Err(CmdError::params(msg::mesh::RATIO_OUT_OF_RANGE, []));
     }
     if i.target == Some(0) {
         // like a ratio of zero: it would erase the scan
-        return Err(CmdError::Params("target must be at least one triangle".into()));
+        return Err(CmdError::params(msg::mesh::TARGET_MUST_BE_AT_LEAST_ONE, []));
     }
     if let Some(e) = i.max_error
         && !(e.is_finite() && e > 0.0)
     {
-        return Err(CmdError::Params("max_error must be positive".into()));
+        return Err(CmdError::params(msg::mesh::MAX_ERROR_MUST_BE_POSITIVE, []));
     }
     let angle = positive(i.feature_angle_deg, "feature_angle_deg", 40.0)?;
     let tolerance = match i.tolerance {
         None => None,
         Some(t) if t.is_finite() && t > 0.0 => Some(t),
-        Some(_) => return Err(CmdError::Params("tolerance must be a positive number".into())),
+        Some(_) => return Err(CmdError::params(msg::common::TOLERANCE_MUST_BE_A_POSITIVE_NUMBER, [])),
     };
     let share = match (i.share, tolerance) {
         (None, _) => 0.999,
         (Some(x), Some(_)) if x.is_finite() && x > 0.0 && x <= 1.0 => x,
-        (Some(_), Some(_)) => return Err(CmdError::Params("share must be in (0, 1]".into())),
-        (Some(_), None) => return Err(CmdError::Params("share needs a tolerance".into())),
+        (Some(_), Some(_)) => return Err(CmdError::params(msg::mesh::SHARE_OUT_OF_RANGE, [])),
+        (Some(_), None) => return Err(CmdError::params(msg::mesh::SHARE_NEEDS_A_TOLERANCE, [])),
     };
     edit_mesh(s, &i.object, |m, o| {
         let before = m.triangle_count();
@@ -465,7 +466,7 @@ fn decimate(s: &mut Session, i: DecimateIn) -> CmdResult<EditOut> {
         if let Some(tol) = tolerance {
             let want = ToleranceOptions { share, ..ToleranceOptions::new(tol) };
             let report = reduce::reduce_to_tolerance(m, &opts, &want)
-                .ok_or_else(|| CmdError::Params("the mesh is not valid (indices or coordinates)".into()))?;
+                .ok_or_else(|| CmdError::params(msg::mesh::THE_MESH_IS_NOT_VALID_INDICES, []))?;
             o.removed_triangles = before.saturating_sub(m.triangle_count());
             o.tolerance_report = Some(ToleranceOut::new(report, tol, share));
         } else {
