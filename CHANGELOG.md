@@ -43,6 +43,13 @@ are pull requests in <https://github.com/d0pawlus/SurfaceCraft>.
   snapped go from 3, 4 and 2 to 2, 2 and 0 (the faces gained are not snapped); no verdict and no
   share within the tolerance changes (#183).
 
+### Fixed
+
+- Nightly builds run again: GitHub started the scheduled runs hours late and a check for 04:00 Warsaw
+  time skipped every one of them since 2026-11-25 (#185).
+- The macOS disk image is created with an explicit size and up to three attempts; the first v0.4.0
+  build stopped with "No space left on device" (#185).
+
 ## [0.4.0] - 2026-12-01
 
 Fifteen days and thirteen merged pull requests after 0.3.0. The release closes two gaps that 0.3.0
