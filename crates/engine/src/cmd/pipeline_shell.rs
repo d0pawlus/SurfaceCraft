@@ -20,6 +20,7 @@ use crate::cmd::mesh_folds::FoldsOut;
 use crate::cmd::qa::{CompareIn, compare_points};
 use crate::cmd::wrap::{PATCH_LIMIT, WrapIn, WrapOut, wrap};
 use crate::cmd::{CmdError, CmdResult, ObjRef};
+use crate::messages as msg;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -92,27 +93,21 @@ pub struct ThickenedInfo {
 pub(super) fn check(i: &ToSolidIn) -> CmdResult<()> {
     let Some(t) = i.thickness else {
         if i.symmetric || i.keep_thickened || i.remove_folds {
-            return Err(CmdError::Params("`symmetric`, `keep_thickened` and `remove_folds` need `thickness`".into()));
+            return Err(CmdError::params(msg::pipeline::SYMMETRIC_KEEP_THICKENED_AND_REMOVE_FOLDS, []));
         }
         return Ok(());
     };
     if !(t.is_finite() && t != 0.0) {
-        return Err(CmdError::Params("thickness must be a finite number other than 0 (mm)".into()));
+        return Err(CmdError::params(msg::pipeline::THICKNESS_MUST_BE_A_FINITE_NUMBER, []));
     }
     if i.method == Method::Primitives {
-        return Err(CmdError::Params(
-            "thickness makes a shell from an open scan with method `freeform` (or `auto`): it has no meaning with method `primitives`".into(),
-        ));
+        return Err(CmdError::params(msg::pipeline::THICKNESS_WITH_PRIMITIVES, []));
     }
     if i.reuse_regions {
-        return Err(CmdError::Params(
-            "thickness has no meaning with `reuse_regions` (the scan is not segmented)".into(),
-        ));
+        return Err(CmdError::params(msg::pipeline::THICKNESS_HAS_NO_MEANING_WITH_REUSE, []));
     }
     if i.components.is_some() || i.part_share.is_some() {
-        return Err(CmdError::Params(
-            "thickness models the scan as one open shell: `components` and `part_share` do not apply (run `scan.split` first and thicken a part)".into(),
-        ));
+        return Err(CmdError::params(msg::pipeline::THICKNESS_MODELS_THE_SCAN_AS_ONE, []));
     }
     Ok(())
 }
@@ -125,9 +120,7 @@ pub(super) fn run(s: &mut Session, set: &Settings, i: &ToSolidIn) -> CmdResult<T
     let mut report = super::prepare(s, &cleaned_only, set.scan)?;
     let parts = s.doc.mesh(set.scan).map_or(1, |m| super::prepare::coequal_parts(&m.mesh));
     if parts > 1 {
-        return Err(CmdError::Params(format!(
-            "the scan has {parts} co-equal parts and thickness models one open shell: run `scan.split` first and thicken a part (`rebuild` does not apply to a thickened scan)"
-        )));
+        return Err(CmdError::params(msg::pipeline::THE_SCAN_HAS_CO_EQUAL_PARTS, [parts.to_string()]));
     }
     let rim = s
         .doc
@@ -338,14 +331,12 @@ pub(super) fn shell_solid(
     (report, folds): (super::ScanSummary, FoldRun),
 ) -> CmdResult<ToSolidOut> {
     let (thickness, symmetric) = (i.thickness.unwrap_or(0.0), i.symmetric);
-    let scan = s.doc.mesh(set.scan).ok_or_else(|| CmdError::Params(format!("no mesh {}", set.scan)))?;
+    let scan = s.doc.mesh(set.scan).ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [set.scan.to_string()]))?;
     let (name, mesh) = (scan.name.clone(), scan.mesh.clone());
     let shell = match thicken(&mesh, &ThickenParams { thickness, symmetric }) {
         Ok(t) => t,
         Err(ThickenError::Closed) => {
-            return Err(CmdError::Params(
-                "thickness was given, but the scan is closed (it has no open boundary after cleaning): there is nothing to thicken; leave `thickness` out to model it as a solid".into(),
-            ));
+            return Err(CmdError::params(msg::pipeline::THICKNESS_WAS_GIVEN_BUT_THE_SCAN, []));
         }
         Err(e @ (ThickenError::BadThickness(_) | ThickenError::TooThick { .. })) => return Err(command_error(&e)),
         Err(e) => return Ok(refused(set, report, &e, i, folds.out.as_ref(), &mesh)),

@@ -8,6 +8,7 @@ use super::rebuild::Stopwatch;
 use super::{CmdResult, Issue, NextStep, PrepStep, ScanSummary, Settings, ToSolidOut, Verdict, issue, step};
 use crate::Session;
 use crate::cmd::mesh_handles::{DEFAULT_SIZE_EDGES, by_scale, close, handle_estimate, size_of};
+use crate::messages as msg;
 use serde_json::json;
 use surfacecraft_geom::Mesh;
 use surfacecraft_geom::handles::Report;
@@ -75,7 +76,7 @@ pub(super) fn wrap_closed(
     check_cancel(s)?;
     let watch = Stopwatch::start();
     let Some(mesh) = s.doc.mesh(set.scan).map(|m| m.mesh.clone()) else {
-        return Err(crate::cmd::CmdError::Params(format!("no mesh {}", set.scan)));
+        return Err(crate::cmd::CmdError::params(msg::common::NO_MESH_ID, [set.scan.to_string()]));
     };
     let (before, _) = handle_estimate(&mesh);
     let Some(size) = size_of(set.handle_size, median_edge(&mesh))? else {

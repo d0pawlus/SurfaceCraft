@@ -5,6 +5,8 @@
 //! are declared with [`command!`](crate::command) from a typed input and output, so the schema
 //! and the parser can never disagree.
 use crate::Session;
+use crate::message::{Detail, Message};
+use crate::messages as msg;
 use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -54,6 +56,18 @@ mod wrap_cap;
 mod wrap_cluster;
 mod wrap_rounds;
 
+/// The class of a coded failure (the kinds a command can give; panics and unknown ids are the
+/// engine's own).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Class {
+    /// Bad parameters.
+    Params,
+    /// The operation failed.
+    Failed,
+    /// Not available in the current state.
+    Unavailable,
+}
+
 /// An error from a command's `run`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum CmdError {
@@ -63,6 +77,51 @@ pub enum CmdError {
     Failed(String),
     /// Not available in the current state.
     Unavailable(String),
+    /// A failure made from a [`Message`], with its code and values.
+    Coded(Class, Detail),
+    /// The command stopped because the cancellation flag of its session was set.
+    Cancelled,
+}
+
+impl CmdError {
+    /// Bad parameters, as `message` says with `args` in it.
+    #[must_use]
+    pub fn params(message: Message, args: impl IntoIterator<Item = String>) -> Self {
+        Self::Coded(Class::Params, Detail::coded(&message, args))
+    }
+
+    /// The operation failed, as `message` says with `args` in it.
+    #[must_use]
+    pub fn failed(message: Message, args: impl IntoIterator<Item = String>) -> Self {
+        Self::Coded(Class::Failed, Detail::coded(&message, args))
+    }
+
+    /// Not available now, as `message` says with `args` in it.
+    #[must_use]
+    pub fn unavailable(message: Message, args: impl IntoIterator<Item = String>) -> Self {
+        Self::Coded(Class::Unavailable, Detail::coded(&message, args))
+    }
+
+    /// The words of this error, whatever its kind.
+    #[must_use]
+    pub fn text(&self) -> String {
+        match self {
+            Self::Params(m) | Self::Failed(m) | Self::Unavailable(m) => m.clone(),
+            Self::Coded(_, d) => d.text().to_string(),
+            Self::Cancelled => msg::session::CANCELLED.template.to_string(),
+        }
+    }
+
+    /// The class of this error; `None` for a cancelled command.
+    #[must_use]
+    pub fn class(&self) -> Option<Class> {
+        match self {
+            Self::Params(_) | Self::Coded(Class::Params, _) => Some(Class::Params),
+            Self::Failed(_) | Self::Coded(Class::Failed, _) => Some(Class::Failed),
+            Self::Unavailable(_) | Self::Coded(Class::Unavailable, _) => Some(Class::Unavailable),
+            Self::Cancelled => None,
+        }
+    }
 }
 
 impl<E: std::fmt::Display> From<E> for CmdError {
@@ -281,17 +340,14 @@ pub fn is_heavy(id: &str) -> bool {
     HEAVY.contains(&id)
 }
 
-/// The message of a command that stopped because its session's cancellation flag was set.
-pub const CANCELLED: &str = "cancelled";
-
 /// The error of a command that was cancelled while it ran.
 pub(crate) fn cancelled() -> CmdError {
-    CmdError::Failed(CANCELLED.into())
+    CmdError::Cancelled
 }
 
 /// Is `e` the error of a command that was cancelled?
 pub(crate) fn is_cancelled(e: &CmdError) -> bool {
-    matches!(e, CmdError::Failed(m) if m == CANCELLED)
+    matches!(e, CmdError::Cancelled)
 }
 
 /// No parameters.
@@ -318,8 +374,11 @@ impl ObjRef {
         };
         match found {
             Some((id, k)) if k == kind => Ok(id),
-            Some((id, k)) => Err(CmdError::Params(format!("{id} is a {k:?}, not a {kind:?}"))),
-            None => Err(CmdError::Params(format!("no object {self:?}"))),
+            Some((id, k)) => Err(CmdError::params(
+                msg::common::OBJECT_KIND_MISMATCH,
+                [id.to_string(), format!("{k:?}"), format!("{kind:?}")],
+            )),
+            None => Err(CmdError::params(msg::common::NO_OBJECT, [format!("{self:?}")])),
         }
     }
 
@@ -329,26 +388,22 @@ impl ObjRef {
             ObjRef::Id(i) => s.doc.kind_of(ObjectId(*i)).map(|k| (ObjectId(*i), k)),
             ObjRef::Name(n) => s.doc.find_by_name(n),
         }
-        .ok_or_else(|| CmdError::Params(format!("no object {self:?}")))
+        .ok_or_else(|| CmdError::params(msg::common::NO_OBJECT, [format!("{self:?}")]))
     }
 }
 
 /// Refuses when the session has no file access (web, MCP sandbox): for commands that work on a
 /// directory or stream a file and so cannot take their data inline.
 pub fn require_files(s: &Session) -> CmdResult<()> {
-    if s.allow_files {
-        Ok(())
-    } else {
-        Err(CmdError::Unavailable("file paths are not available here; this command works on files on disk".into()))
-    }
+    if s.allow_files { Ok(()) } else { Err(CmdError::unavailable(msg::common::FILES_UNAVAILABLE_WORKS_ON_DISK, [])) }
 }
 
 /// Reads a file, refusing when the session has no file access.
 pub fn read_file(s: &Session, path: &str) -> CmdResult<Vec<u8>> {
     if !s.allow_files {
-        return Err(CmdError::Unavailable("file paths are not available here; pass the data inline".into()));
+        return Err(CmdError::unavailable(msg::common::FILES_UNAVAILABLE_PASS_DATA_INLINE, []));
     }
-    std::fs::read(path).map_err(|e| CmdError::Failed(format!("cannot read {path}: {e}")))
+    std::fs::read(path).map_err(|e| CmdError::failed(msg::common::CANNOT_READ_FILE, [path.to_string(), e.to_string()]))
 }
 
 /// Writes a file, refusing when the session has no file access. Nothing is written for a
@@ -356,12 +411,13 @@ pub fn read_file(s: &Session, path: &str) -> CmdResult<Vec<u8>> {
 /// goes to a temporary file beside it, which is renamed over `path` once written.
 pub fn write_file(s: &Session, path: &str, data: &[u8]) -> CmdResult<()> {
     if !s.allow_files {
-        return Err(CmdError::Unavailable("file paths are not available here; ask for the data inline".into()));
+        return Err(CmdError::unavailable(msg::common::FILES_UNAVAILABLE_ASK_DATA_INLINE, []));
     }
     if s.cancel.is_cancelled() {
         return Err(cancelled());
     }
-    let failed = |e: std::io::Error| CmdError::Failed(format!("cannot write {path}: {e}"));
+    let failed =
+        |e: std::io::Error| CmdError::failed(msg::common::CANNOT_WRITE_FILE, [path.to_string(), e.to_string()]);
     let partial = format!("{path}{PARTIAL_SUFFIX}");
     std::fs::write(&partial, data).map_err(failed)?;
     if s.cancel.is_cancelled() {

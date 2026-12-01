@@ -1,6 +1,7 @@
 //! `region.enlarge`, `region.shrink`, `region.separate` and `region.insert`: editing the triangles
 //! of persistent regions, and the report of what such an operation changed.
 use super::*;
+use crate::messages as msg;
 
 /// A region a region operation created, changed or removed.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
@@ -70,15 +71,15 @@ pub(super) fn unassigned_of(s: &Session, mesh: ObjectId, released: &[u32]) -> us
 
 /// The mesh of region `id`, the region's triangles and the mesh itself (shared, not copied).
 pub(super) fn parts(s: &Session, id: ObjectId) -> CmdResult<(ObjectId, Arc<Vec<u32>>, Arc<Mesh>)> {
-    let r = s.doc.region(id).ok_or_else(|| CmdError::Params(format!("no region {id}")))?;
-    let m = s.doc.mesh(r.mesh).ok_or_else(|| CmdError::Params(format!("no mesh {}", r.mesh)))?;
+    let r = s.doc.region(id).ok_or_else(|| CmdError::params(msg::common::NO_REGION_ID, [id.to_string()]))?;
+    let m = s.doc.mesh(r.mesh).ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [r.mesh.to_string()]))?;
     Ok((r.mesh, Arc::clone(&r.triangles), Arc::clone(&m.mesh)))
 }
 
 /// Rings to add or remove: at least one, one by default.
 pub(super) fn rings_of(rings: Option<u32>) -> CmdResult<u32> {
     match rings.unwrap_or(1) {
-        0 => Err(CmdError::Params("rings must be at least 1".into())),
+        0 => Err(CmdError::params(msg::region::RINGS_TOO_FEW, [])),
         n => Ok(n),
     }
 }
@@ -282,9 +283,12 @@ pub struct SeparateIn {
 
 pub(super) fn separate(s: &mut Session, i: SeparateIn) -> CmdResult<RegionChangeOut> {
     let id = i.region.resolve(s, ObjectKind::Region)?;
-    let r = s.doc.region(id).cloned().ok_or_else(|| CmdError::Params(format!("no region {id}")))?;
-    let m =
-        s.doc.mesh(r.mesh).map(|m| m.mesh.clone()).ok_or_else(|| CmdError::Params(format!("no mesh {}", r.mesh)))?;
+    let r = s.doc.region(id).cloned().ok_or_else(|| CmdError::params(msg::common::NO_REGION_ID, [id.to_string()]))?;
+    let m = s
+        .doc
+        .mesh(r.mesh)
+        .map(|m| m.mesh.clone())
+        .ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [r.mesh.to_string()]))?;
     let min = i.min_triangles.unwrap_or(1).max(1);
     let mut pieces = components(&m, &r.triangles);
     for p in &mut pieces {
@@ -364,7 +368,7 @@ pub struct InsertIn {
 /// Triangles of `m` whose centroid lies in the sphere.
 pub(super) fn sphere_tris(m: &Mesh, sp: &SphereSel) -> CmdResult<Vec<u32>> {
     if !sp.radius.is_finite() || sp.radius <= 0.0 || !sp.center.iter().all(|v| v.is_finite()) {
-        return Err(CmdError::Params("a sphere needs a finite centre and a positive radius".into()));
+        return Err(CmdError::params(msg::region::A_SPHERE_NEEDS_A_FINITE_CENTRE, []));
     }
     let [x, y, z] = sp.center;
     let c = Point3::new(x, y, z);
@@ -379,7 +383,7 @@ pub(super) fn sphere_tris(m: &Mesh, sp: &SphereSel) -> CmdResult<Vec<u32>> {
 pub(super) fn box_tris(m: &Mesh, b: &BoxSel) -> CmdResult<Vec<u32>> {
     let finite = b.min.iter().chain(b.max.iter()).all(|v| v.is_finite());
     if !finite || b.min.iter().zip(b.max.iter()).any(|(lo, hi)| lo > hi) {
-        return Err(CmdError::Params("a box needs finite corners, with min at most max on every axis".into()));
+        return Err(CmdError::params(msg::region::BOX_CORNERS_INVALID, []));
     }
     let (lo, hi) = (b.min, b.max);
     Ok((0..m.triangle_count())
@@ -395,7 +399,11 @@ pub(super) fn box_tris(m: &Mesh, b: &BoxSel) -> CmdResult<Vec<u32>> {
 
 pub(super) fn insert(s: &mut Session, i: InsertIn) -> CmdResult<RegionChangeOut> {
     let mesh = i.mesh.resolve(s, ObjectKind::Mesh)?;
-    let m = s.doc.mesh(mesh).map(|m| m.mesh.clone()).ok_or_else(|| CmdError::Params(format!("no mesh {mesh}")))?;
+    let m = s
+        .doc
+        .mesh(mesh)
+        .map(|m| m.mesh.clone())
+        .ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [mesh.to_string()]))?;
     let mut picked = match (i.triangles, i.sphere, i.boxed) {
         (Some(t), None, None) => {
             check_tris(s, mesh, &t)?;
@@ -403,12 +411,12 @@ pub(super) fn insert(s: &mut Session, i: InsertIn) -> CmdResult<RegionChangeOut>
         }
         (None, Some(sp), None) => sphere_tris(&m, &sp)?,
         (None, None, Some(b)) => box_tris(&m, &b)?,
-        _ => return Err(CmdError::Params("give exactly one of triangles, sphere or box".into())),
+        _ => return Err(CmdError::params(msg::region::GIVE_EXACTLY_ONE_OF_TRIANGLES_SPHERE, [])),
     };
     picked.sort_unstable();
     picked.dedup();
     if picked.is_empty() {
-        return Err(CmdError::Params("the selection holds no triangles".into()));
+        return Err(CmdError::params(msg::region::THE_SELECTION_HOLDS_NO_TRIANGLES, []));
     }
     let chosen = flags(m.triangle_count(), &picked);
     // the selected triangles leave every region of the mesh that held them

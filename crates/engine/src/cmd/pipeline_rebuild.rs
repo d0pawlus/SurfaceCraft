@@ -102,7 +102,7 @@ pub(super) fn remesh_scan(s: &mut Session, set: &Settings, reason: &str, figures
             Ok(Ok((r.id, PrepStep { step: "remesh".into(), reason: reason.into(), numbers })))
         }
         Err(e) if is_cancelled(&e) => Err(e),
-        Err(e) => Ok(Err(refused(reason, message_of(&e), figures, watch.ms()))),
+        Err(e) => Ok(Err(refused(reason, &message_of(&e), figures, watch.ms()))),
     }
 }
 

@@ -104,6 +104,10 @@ pub struct LeftOut {
     pub rms: Option<f64>,
     /// Why it was left out.
     pub reason: String,
+    /// The reason as a stable code: `too_few_triangles`, `no_primitive_kind`, `rms_above_limit`,
+    /// `over_input_limit` or `no_primitive`.
+    #[serde(default)]
+    pub reason_code: String,
 }
 
 /// The solid against the scan.

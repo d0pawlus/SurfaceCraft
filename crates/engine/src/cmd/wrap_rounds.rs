@@ -26,6 +26,7 @@ use super::wrap::WrapDeviation;
 use super::wrap_cap::{End, Trimmed, decimate_options, search_cap, trim_to_cap};
 use super::wrap_cluster::ClusterError;
 use super::{CmdError, CmdResult};
+use crate::messages as msg;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
@@ -91,9 +92,7 @@ impl Refine {
         match name {
             None | Some("adaptive") => Ok(Self::Adaptive),
             Some("uniform") => Ok(Self::Uniform),
-            Some(other) => {
-                Err(CmdError::Params(format!("refine must be \"adaptive\" or \"uniform\", not \"{other}\"")))
-            }
+            Some(other) => Err(CmdError::params(msg::wrap::REFINE_MUST_BE_ADAPTIVE_OR_UNIFORM, [other.to_string()])),
         }
     }
 

@@ -3,6 +3,7 @@
 //! `distance` measures the copy against the original, both ways, with the deviation statistics.
 use super::mesh::MeshIn;
 use super::{CmdError, CmdResult, CommandSpec, ObjRef, write_file};
+use crate::messages as msg;
 use crate::{Session, command};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -73,7 +74,7 @@ pub struct DistanceOut {
 }
 
 fn no_working(id: ObjectId) -> CmdError {
-    CmdError::Params(format!("mesh {id} has no working copy; start one with mesh.working_begin"))
+    CmdError::params(msg::working::MESH_HAS_NO_WORKING_COPY_START, [id.to_string()])
 }
 
 fn copy_of(s: &Session, id: ObjectId) -> CmdResult<Arc<Mesh>> {
@@ -87,10 +88,10 @@ fn working_out(id: ObjectId, m: &Mesh) -> WorkingOut {
 fn begin(s: &mut Session, i: MeshIn) -> CmdResult<WorkingOut> {
     let id = i.object.resolve(s, ObjectKind::Mesh)?;
     if s.doc.mesh(id).is_some_and(|o| o.is_working()) {
-        return Err(CmdError::Params(format!("mesh {id} has a working copy already; promote or discard it first")));
+        return Err(CmdError::params(msg::working::MESH_HAS_A_WORKING_COPY_ALREADY, [id.to_string()]));
     }
     if !s.doc.start_working(id) {
-        return Err(CmdError::Params(format!("no mesh {id}")));
+        return Err(CmdError::params(msg::common::NO_MESH_ID, [id.to_string()]));
     }
     let copy = copy_of(s, id)?;
     Ok(working_out(id, &copy))
@@ -174,7 +175,7 @@ fn positive_tolerance(tolerance: Option<f64>) -> CmdResult<Option<f64>> {
     match tolerance {
         None => Ok(None),
         Some(t) if t.is_finite() && t > 0.0 => Ok(Some(t)),
-        Some(_) => Err(CmdError::Params("tolerance must be a positive number".into())),
+        Some(_) => Err(CmdError::params(msg::common::TOLERANCE_MUST_BE_A_POSITIVE_NUMBER, [])),
     }
 }
 
@@ -184,9 +185,7 @@ fn distance(s: &mut Session, i: DistanceIn) -> CmdResult<DistanceOut> {
     let copy = copy_of(s, id)?;
     let original = s.doc.mesh(id).map(|o| Arc::clone(&o.mesh)).ok_or_else(|| no_working(id))?;
     if copy.triangle_count() == 0 || original.triangle_count() == 0 {
-        return Err(CmdError::Params(format!(
-            "mesh {id}: the working copy and the original both need triangles to measure a distance"
-        )));
+        return Err(CmdError::params(msg::working::WORKING_COPY_DISTANCE_NEEDS_TRIANGLES, [id.to_string()]));
     }
     let forward = measure(&copy, &original);
     let backward = measure(&original, &copy);

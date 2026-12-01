@@ -2,6 +2,7 @@
 
 use super::suggest::*;
 use super::*;
+use crate::messages as msg;
 
 /// Loft parameters.
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
@@ -25,12 +26,12 @@ pub struct LoftIn {
 
 pub(super) fn loft(s: &mut Session, i: LoftIn) -> CmdResult<FeatureOut> {
     if i.sketches.len() < 2 {
-        return Err(CmdError::Params("a loft needs at least two section sketches".into()));
+        return Err(CmdError::params(msg::feature::A_LOFT_NEEDS_AT_LEAST_TWO, []));
     }
     let sketches = i.sketches.iter().map(|r| r.resolve(s, ObjectKind::Sketch)).collect::<CmdResult<Vec<_>>>()?;
     let target = i.target.as_ref().map(|t| resolve_body(s, t)).transpose()?;
     if i.mode != Mode::New && target.is_none() {
-        return Err(CmdError::Params("add/cut needs `target`".into()));
+        return Err(CmdError::params(msg::feature::ADD_CUT_NEEDS_TARGET, []));
     }
     let mut x = ExprSet::new(&s.doc.params);
     let op = FeatureOp::Loft { sketches, degree: x.opt_count("degree", &i.degree)?, mode: i.mode, target };
@@ -64,7 +65,7 @@ pub(super) fn sweep(s: &mut Session, i: SweepIn) -> CmdResult<FeatureOut> {
     let path = i.path.resolve(s, ObjectKind::Sketch)?;
     let target = i.target.as_ref().map(|t| resolve_body(s, t)).transpose()?;
     if i.mode != Mode::New && target.is_none() {
-        return Err(CmdError::Params("add/cut needs `target`".into()));
+        return Err(CmdError::params(msg::feature::ADD_CUT_NEEDS_TARGET, []));
     }
     let op = FeatureOp::Sweep { profile, path, follow: i.follow.unwrap_or(true), mode: i.mode, target };
     push(s, "sweep", (op, BTreeMap::new()), target, new_body_name(&i.name, target).as_deref())
@@ -191,20 +192,25 @@ pub(super) fn selection_points(
     let (mesh, tris) = match (region, mesh, triangles) {
         (Some(r), None, None) => {
             let rid = r.resolve(s, ObjectKind::Region)?;
-            let reg = s.doc.region(rid).ok_or_else(|| CmdError::Params(format!("no region {rid}")))?;
+            let reg =
+                s.doc.region(rid).ok_or_else(|| CmdError::params(msg::common::NO_REGION_ID, [rid.to_string()]))?;
             (reg.mesh, reg.triangles.to_vec())
         }
         (None, Some(m), Some(t)) => (m.resolve(s, ObjectKind::Mesh)?, t.clone()),
-        _ => return Err(CmdError::Params("give `region`, or `mesh` and `triangles`".into())),
+        _ => return Err(CmdError::params(msg::common::GIVE_REGION_OR_MESH_AND_TRIANGLES, [])),
     };
-    let m = s.doc.mesh(mesh).map(|m| m.mesh.clone()).ok_or_else(|| CmdError::Params(format!("no mesh {mesh}")))?;
+    let m = s
+        .doc
+        .mesh(mesh)
+        .map(|m| m.mesh.clone())
+        .ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [mesh.to_string()]))?;
     if let Some(t) = tris.iter().find(|&&t| t as usize >= m.triangle_count()) {
-        return Err(CmdError::Params(format!("triangle {t} out of range")));
+        return Err(CmdError::params(msg::common::TRIANGLE_OUT_OF_RANGE, [t.to_string()]));
     }
     let normals = m.vertex_normals();
     let (p, n) = surfacecraft_fit::segment::region_points(&m, &normals, &tris);
     if p.len() < 6 {
-        return Err(CmdError::Params("too few scan points to measure".into()));
+        return Err(CmdError::params(msg::feature::TOO_FEW_SCAN_POINTS_TO_MEASURE, []));
     }
     Ok((p, n))
 }
