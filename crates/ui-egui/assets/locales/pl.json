@@ -393,6 +393,7 @@
   "wizard.title": "Wiele skanów",
   "wizard.intro": "Łączy kilka skanów jednej części w jedną siatkę. Każdy krok pokazuje, co zrobi, zanim to zrobi; Wstecz cofa krok, który opuszczasz.",
   "wizard.gone": "Skanów kreatora Wiele skanów już nie ma: kreator został zamknięty.",
+  "wizard.gone_kept": "Kreator Wiele skanów został zamknięty, bo zmienił się skan lub dokument. To, co zdążył zastosować, zostaje w dokumencie: cofnij to ręcznie, jeśli tego nie chcesz.",
   "wizard.step.pick": "Wybierz skany",
   "wizard.step.pick.hint": "Zaznacz dwie lub więcej siatek tej samej części, w kolejności skanowania: każda jest wyrównywana do poprzedniej.",
   "wizard.step.pairs": "Wyrównaj pary",

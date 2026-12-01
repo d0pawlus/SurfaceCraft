@@ -13,6 +13,14 @@ are pull requests in <https://github.com/d0pawlus/SurfaceCraft>.
 
 ### Added
 
+- The desktop and web apps get a "Many scans" wizard (Align stage, Tools menu) that walks through
+  `align.pair_coarse`, `align.global` and `mesh.merge` in order, with each proposal drawn in the
+  viewport before it is applied: accept or reject each pair, read the loop error of the global
+  alignment (weakly held scans move only when ticked), and merge with the refusals shown (merge
+  anyway is offered only for misalignment). Back undoes the step left and Cancel undoes everything
+  the wizard did, only while nothing else changed the history. The wizard only calls the commands, as
+  a script or MCP client would. (#179)
+
 - `mesh.merge`: merges aligned scans of one part into one new mesh. Where scans overlap one layer is
   kept (the scan in which the surface lies farthest from its own border), the seam is closed by ball
   pivoting on scanned surface only, and kept vertices stay where they are (seam vertices of later

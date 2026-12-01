@@ -11,7 +11,7 @@ use crate::camera::Camera;
 use crate::i18n::{engine_message, t};
 use crate::jobs::After;
 use crate::multiscan::report::Matrix;
-use crate::multiscan::{Action, Effects, Problem, Purpose, Step, Wizard};
+use crate::multiscan::{Action, Effects, Obs, Problem, Purpose, Step, Wizard};
 use crate::theme::Token;
 use serde_json::Value;
 use surfacecraft_doc::ObjectId;
@@ -47,37 +47,46 @@ impl SurfaceCraftApp {
         }
         let meshes: Vec<ObjectId> = self.session.doc.meshes.iter().map(|m| m.id).collect();
         let chosen = if (2..=PRESELECT_MAX).contains(&meshes.len()) { meshes } else { Vec::new() };
-        let wizard = Wizard::new(&self.undo_labels(), chosen);
+        let wizard = Wizard::new(&self.history_obs(), chosen);
         self.multiscan = Some(ActiveWizard { wizard, camera_before: None });
     }
 
-    fn undo_labels(&self) -> Vec<String> {
-        self.session.history.undo_labels().into_iter().map(str::to_string).collect()
+    /// The undo history as the wizard reads it.
+    fn history_obs(&self) -> Obs {
+        let h = &self.session.history;
+        Obs { epoch: h.epoch(), pushes: h.pushes(), len: h.undo_labels().len() }
     }
 
     /// Does what the user did in the wizard.
     pub fn wizard_act(&mut self, action: Action) {
-        let history = self.undo_labels();
+        let history = self.history_obs();
         let Some(active) = self.multiscan.as_mut() else { return };
+        let before = active.wizard.clone();
         let effects = active.wizard.act(action, &history);
-        self.wizard_carry_out(effects);
+        self.wizard_carry_out(effects, Some(before));
     }
 
     /// Takes the outcome of a command the wizard started (see `jobs::After::Wizard`).
     pub(crate) fn wizard_result(&mut self, purpose: Purpose, result: Result<Value, EngineError>) {
-        let history = self.undo_labels();
+        let history = self.history_obs();
         let Some(active) = self.multiscan.as_mut() else { return };
         let effects = active.wizard.on_result(purpose, result.map_err(|e| e.to_string()), &history);
-        self.wizard_carry_out(effects);
+        self.wizard_carry_out(effects, None);
     }
 
-    fn wizard_carry_out(&mut self, effects: Effects) {
+    /// Carries out what the wizard asked for. The undo steps come first: when one fails the
+    /// wizard goes back to `before` (it had already moved on), says why, and neither closes nor
+    /// runs anything.
+    fn wizard_carry_out(&mut self, effects: Effects, before: Option<Wizard>) {
         for _ in 0..effects.undo {
             if let Err(e) = self.run_command("edit.undo", Value::Null) {
                 if let Some(active) = self.multiscan.as_mut() {
+                    if let Some(before) = before {
+                        active.wizard = before;
+                    }
                     active.wizard.fail(e.to_string());
                 }
-                break;
+                return;
             }
         }
         if effects.close {
@@ -138,14 +147,29 @@ impl SurfaceCraftApp {
         (!corners.is_empty()).then(|| Aabb::from_points(&corners))
     }
 
-    /// Drops the wizard when a scan it works on is gone (a new or opened document, a deletion):
-    /// nothing is undone, because the history it recorded is not there any more.
+    /// Looks at the history every frame, and drops the wizard when it has nothing to work on:
+    /// the document was replaced, or a scan it works on is gone. Nothing is undone (the history
+    /// it recorded is not there any more, or not its own), the camera goes back, and the status
+    /// line says whether alignments it applied stay in the document.
     pub(crate) fn wizard_housekeeping(&mut self) {
-        let gone = self.wizard().is_some_and(|w| !w.refers_only_to(|id| self.session.doc.mesh(id).is_some()));
-        if gone && !self.is_busy() {
-            self.multiscan = None;
-            self.status = t("wizard.gone").to_string();
+        if self.multiscan.is_none() || self.is_busy() {
+            return;
         }
+        let history = self.history_obs();
+        let all_there = self.wizard().is_some_and(|w| w.refers_only_to(|id| self.session.doc.mesh(id).is_some()));
+        let keeps = {
+            let Some(active) = self.multiscan.as_mut() else { return };
+            let same_document = active.wizard.observe(&history);
+            (!same_document || !all_there).then(|| same_document && active.wizard.undo_steps() > 0)
+        };
+        let Some(applied_stay) = keeps else { return };
+        if let Some(active) = self.multiscan.take()
+            && let Some(camera) = active.camera_before
+        {
+            self.camera = camera;
+        }
+        let key = if applied_stay { "wizard.gone_kept" } else { "wizard.gone" };
+        self.status = t(key).to_string();
     }
 
     /// The tool panel's body while the wizard is open.

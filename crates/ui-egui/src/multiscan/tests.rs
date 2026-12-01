@@ -16,9 +16,13 @@ fn ids(n: u64) -> Vec<ObjectId> {
     (1..=n).map(ObjectId).collect()
 }
 
-/// The undo labels of a document with `n` steps.
-fn history(n: usize) -> Vec<String> {
-    (0..n).map(|k| format!("step {k}")).collect()
+/// The history of a document with `n` steps, all of them recorded in this session.
+fn history(n: usize) -> Obs {
+    obs(n as u64, n)
+}
+
+fn obs(pushes: u64, len: usize) -> Obs {
+    Obs { epoch: 0, pushes, len }
 }
 
 fn pair_outcome(verdict: &str, applied: bool) -> Value {
@@ -284,10 +288,11 @@ fn going_back_undoes_exactly_the_steps_of_the_step_left() {
 
     let from_merge = w.act(Action::Back, &history(6));
     assert_eq!((w.step(), from_merge.undo), (Step::Global, 1), "the merge");
-    let from_global = w.act(Action::Back, &history(5));
+    assert!(matches!(w.global(), GlobalState::Applied(_)), "the global poses are still applied and shown");
+    let from_global = w.act(Action::Back, &obs(6, 5));
     assert_eq!((w.step(), from_global.undo), (Step::Pairs, 1), "the global poses");
     assert!(matches!(w.global(), GlobalState::Idle));
-    let from_pairs = w.act(Action::Back, &history(4));
+    let from_pairs = w.act(Action::Back, &obs(6, 4));
     assert_eq!((w.step(), from_pairs.undo), (Step::Pick, 2), "both accepted poses");
     assert!(w.pairs().is_empty());
     assert_eq!(w.undo_steps(), 0);
@@ -345,7 +350,12 @@ fn a_command_that_changed_the_history_unexpectedly_is_noticed() {
     answer(&mut w, fx, pair_outcome("unique", true), 5);
 
     assert_eq!(w.problem(), Some(&Problem::Stale));
-    assert_eq!(w.undo_steps(), 0, "what cannot be told apart from the user's own steps is not undone");
+    assert!(w.stale() && !w.can_next());
+    assert_eq!(
+        w.act(Action::Cancel, &history(5)),
+        Effects::default(),
+        "nothing is undone that may not be the wizard's"
+    );
 }
 
 #[test]
@@ -438,7 +448,7 @@ fn retrying_the_merge_undoes_it_and_reopens_the_settings() {
     let fx = w.act(Action::RetryMerge, &history(6));
 
     assert_eq!((fx.undo, w.merge()), (1, &MergeState::Idle));
-    w.act(Action::SetWarn(true), &history(5));
+    w.act(Action::SetWarn(true), &obs(6, 5));
     assert!(w.options().warn);
 }
 
@@ -447,7 +457,14 @@ fn the_report_readers_take_what_is_there_and_nothing_more() {
     assert!(report::pair_proposal(&json!({})).is_none());
     assert!(report::global_report(&json!({})).is_none());
     assert!(report::merge_report(&json!({})).is_none());
-    let scan = GlobalScan { index: 1, fixed: false, placed: true, held_by_loop: false, matrix: IDENTITY };
+    let scan = GlobalScan {
+        index: 1,
+        fixed: false,
+        placed: true,
+        held_by_loop: false,
+        weak_parent: Some(0),
+        matrix: IDENTITY,
+    };
     assert!(scan.weakly_held());
     let r = report::global_report(&global_outcome("partial", false, &[(true, true), (true, false)])).unwrap();
     assert_eq!((r.loops.cycles, r.used_edges), (1, 3));
@@ -464,4 +481,110 @@ fn every_step_has_its_texts_in_both_languages() {
             assert!(catalogue.contains_key(step.hint_key()), "{lang:?} {}", step.hint_key());
         }
     }
+}
+
+#[test]
+fn what_the_user_does_before_the_first_step_is_not_the_wizards_business() {
+    // two steps (an import, a transform) are made in the ribbon while the wizard is open at Pick
+    let mut w = Wizard::new(&history(2), ids(2));
+    let fx = w.act(Action::Next, &history(4));
+    answer(&mut w, fx, pair_outcome("unique", false), 4);
+    let fx = w.act(Action::AcceptPair, &history(4));
+
+    answer(&mut w, fx, pair_outcome("unique", true), 5);
+
+    assert!(!w.stale(), "{:?}", w.problem());
+    assert_eq!(w.undo_steps(), 1);
+    assert_eq!(w.act(Action::Cancel, &history(5)), Effects { undo: 1, close: true, ..Effects::default() });
+}
+
+#[test]
+fn a_full_history_that_drops_its_oldest_step_still_counts_the_new_one() {
+    let mut w = Wizard::new(&obs(500, 100), ids(2));
+    let fx = w.act(Action::Next, &obs(500, 100));
+    answer(&mut w, fx, pair_outcome("unique", false), 0);
+    let fx = w.act(Action::AcceptPair, &obs(500, 100));
+
+    let request = fx.run.expect("applied");
+    w.on_result(request.purpose, Ok(pair_outcome("unique", true)), &obs(501, 100));
+
+    assert!(!w.stale(), "{:?}", w.problem());
+    assert_eq!(w.undo_steps(), 1, "the length did not grow, the step count did");
+    assert_eq!(w.act(Action::Cancel, &obs(501, 100)), Effects { undo: 1, close: true, ..Effects::default() });
+}
+
+#[test]
+fn an_undo_made_outside_the_wizard_is_noticed_at_once() {
+    let mut w = after_pairs(true);
+
+    assert!(w.observe(&obs(4, 3)), "the user pressed undo");
+
+    assert!(w.stale() && !w.can_next());
+    assert_eq!(w.problem(), Some(&Problem::Stale));
+    assert_eq!(w.act(Action::Next, &obs(4, 3)), Effects::default(), "it does not go on over undone poses");
+    assert_eq!(w.act(Action::Back, &obs(4, 3)), Effects::default());
+    assert!(w.observe(&obs(4, 4)), "redo brought the state back");
+    assert!(!w.stale());
+    assert!(w.can_next());
+    assert_eq!(w.act(Action::Leave, &obs(4, 3)), Effects { close: true, ..Effects::default() });
+}
+
+#[test]
+fn another_document_is_told_from_this_one_by_its_epoch() {
+    let mut w = Wizard::new(&history(0), ids(2));
+    assert!(w.observe(&history(0)));
+    assert!(!w.observe(&Obs { epoch: 1, pushes: 0, len: 0 }), "new or opened document");
+}
+
+#[test]
+fn a_failed_apply_and_a_failed_merge_change_nothing() {
+    let mut w = after_pairs(true);
+    let fx = w.act(Action::Next, &history(4));
+    let rows = [(true, true), (true, true), (true, true)];
+    answer(&mut w, fx, global_outcome("aligned", false, &rows), 4);
+    let fx = w.act(Action::ApplyGlobal, &history(4));
+    let request = fx.run.expect("applied");
+
+    w.on_result(request.purpose, Err("cancelled".into()), &history(4));
+
+    assert_eq!(w.problem(), Some(&Problem::Engine("cancelled".into())));
+    assert!(matches!(w.global(), GlobalState::Proposed(_)), "the proposal is still there");
+    assert_eq!(w.undo_steps(), 2);
+    let fx = w.act(Action::ApplyGlobal, &history(4));
+    answer(&mut w, fx, global_outcome("aligned", true, &rows), 5);
+    w.act(Action::Next, &history(5));
+    let fx = w.act(Action::Merge, &history(5));
+    let request = fx.run.expect("merging");
+
+    w.on_result(request.purpose, Err("no mesh 3".into()), &history(5));
+
+    assert_eq!(w.problem(), Some(&Problem::Engine("no mesh 3".into())));
+    assert_eq!((w.merge(), w.undo_steps()), (&MergeState::Idle, 3));
+    assert!(w.act(Action::Merge, &history(5)).run.is_some(), "it can be run again");
+}
+
+#[test]
+fn a_scan_that_moves_with_an_accepted_one_is_previewed_too() {
+    // 0 is fixed, 1 hangs on 0, 2 hangs on 1: accepting 2 moves 1 as well
+    let row = |k: usize, parent: Option<usize>| {
+        json!({"index": k, "fixed": k == 0, "placed": true, "held_by_loop": k == 0, "matrix": shifted(k as f64),
+               "weak_pair": parent.map(|p| json!([p, k]))})
+    };
+    let mut outcome = global_outcome("partial", false, &[(true, true), (true, false), (true, false)]);
+    outcome["scans"] = json!([row(0, None), row(1, Some(0)), row(2, Some(1))]);
+    let mut w = Wizard::new(&history(0), ids(3));
+    let fx = w.act(Action::Next, &history(0));
+    answer(&mut w, fx, pair_outcome("unique", false), 0);
+    let fx = w.act(Action::RejectPair, &history(0));
+    answer(&mut w, fx, pair_outcome("unique", false), 0);
+    let fx = w.act(Action::RejectPair, &history(0));
+    assert_eq!(fx, Effects::default());
+    let fx = w.act(Action::Next, &history(0));
+    answer(&mut w, fx, outcome, 0);
+    assert!(w.preview().is_empty());
+
+    w.act(Action::ToggleWeak(2), &history(0));
+
+    let moving: Vec<u64> = w.preview().iter().map(|(id, _)| id.0).collect();
+    assert_eq!(moving, [2, 3], "the scan 2 hangs on is previewed with it (ids are positions + 1)");
 }

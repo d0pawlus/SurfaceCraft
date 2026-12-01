@@ -151,6 +151,10 @@ fn going_back_undoes_the_step_left_and_nothing_else() {
 
     app.wizard_act(Action::Back);
     assert_eq!((wizard_step(&app), app.session.doc.meshes.len()), (Step::Global, 3), "the merge is undone");
+    assert!(
+        matches!(app.wizard().unwrap().global(), GlobalState::Applied(_)),
+        "the global poses are still applied, and shown as such"
+    );
     assert_eq!(snapshot(&app), before_merge, "the scans stay as the global alignment left them");
     assert_eq!(undo_depth(&app), depth + 3);
 
@@ -317,4 +321,98 @@ fn cancelling_the_busy_dialog_leaves_the_wizard_on_its_step_with_the_document_un
     assert!(matches!(app.wizard().unwrap().pairs()[0].state, PairState::Failed(_)), "it can be tried again");
     assert!(app.wizard().unwrap().running().is_none());
     assert_eq!((undo_depth(&app), snapshot(&app)), (depth, before));
+}
+
+#[test]
+fn what_is_done_in_the_ribbon_before_the_first_alignment_does_not_break_the_undo() {
+    let (mut app, ids) = app_with_scans(2);
+    let depth = undo_depth(&app);
+    app.open_multiscan();
+    // two steps made while the wizard waits at the first step
+    app.run_command("mesh.transform", json!({"object": ids[1].0, "translate": [1.0, 0.0, 0.0]})).unwrap();
+    app.run_command("mesh.transform", json!({"object": ids[1].0, "translate": [-1.0, 0.0, 0.0]})).unwrap();
+    let before = snapshot(&app);
+
+    app.wizard_act(Action::Next);
+    app.wizard_act(Action::AcceptPair);
+    assert!(!app.wizard().unwrap().stale(), "{:?}", app.wizard().unwrap().problem());
+    assert_eq!(undo_depth(&app), depth + 3);
+    app.wizard_act(Action::Cancel);
+
+    assert!(app.wizard().is_none());
+    assert_eq!((undo_depth(&app), snapshot(&app)), (depth + 2, before), "only the wizard's own step is undone");
+}
+
+#[test]
+fn an_undo_made_outside_the_wizard_stops_it_from_going_on() {
+    let (mut app, _) = app_with_scans(3);
+    app.open_multiscan();
+    app.wizard_act(Action::Next);
+    app.wizard_act(Action::AcceptPair);
+    app.run_command("edit.undo", serde_json::Value::Null).unwrap();
+    let mut h = Harness::builder()
+        .with_size((1600.0, 1000.0))
+        .build_ui_state(|ui, app: &mut SurfaceCraftApp| app.draw(ui), app);
+
+    h.run();
+
+    let wizard = h.state().wizard().unwrap();
+    assert!(wizard.stale() && !wizard.can_next(), "{:?}", wizard.problem());
+    h.get_by_label("Close without undoing");
+}
+
+#[test]
+fn a_new_document_closes_the_wizard_and_restores_the_view() {
+    let (mut app, _) = app_with_scans(2);
+    let view = app.camera.target;
+    app.open_multiscan();
+    app.wizard_act(Action::Next);
+    let mut h = Harness::builder()
+        .with_size((1600.0, 1000.0))
+        .build_ui_state(|ui, app: &mut SurfaceCraftApp| app.draw(ui), app);
+    h.run();
+    assert!((h.state().camera.target - view).norm() > 1.0, "the proposal moved the view");
+
+    h.state_mut().run_command("doc.new", serde_json::Value::Null).unwrap();
+    h.run();
+
+    assert!(h.state().wizard().is_none(), "the document is another one");
+    assert_eq!(h.state().camera.target, view, "the view is back where it was");
+}
+
+/// Two copies of the bracket, the second turned inside out (its triangles reversed), in one frame.
+fn app_with_an_inverted_copy() -> (SurfaceCraftApp, Vec<ObjectId>) {
+    let mut app = SurfaceCraftApp::headless();
+    let part = surfacecraft_geom::synth::bracket();
+    let mut inverted = part.transformed(&surfacecraft_geom::Transform::translation(surfacecraft_geom::Vec3::new(
+        300.0, 0.0, 0.0,
+    )));
+    for t in &mut inverted.triangles {
+        t.swap(1, 2);
+    }
+    let ids = vec![app.session.doc.add_mesh("good", part), app.session.doc.add_mesh("inside_out", inverted)];
+    (app, ids)
+}
+
+#[test]
+fn a_scan_turned_inside_out_is_refused_and_merging_anyway_is_not_offered() {
+    let (mut app, _) = app_with_an_inverted_copy();
+    app.open_multiscan();
+    app.wizard_act(Action::Next);
+    app.wizard_act(Action::RejectPair);
+    app.wizard_act(Action::Next);
+    app.wizard_act(Action::Next);
+    assert_eq!(wizard_step(&app), Step::Merge);
+    let depth = undo_depth(&app);
+
+    app.wizard_act(Action::Merge);
+
+    let MergeState::Refused(report) = app.wizard().unwrap().merge().clone() else {
+        panic!("{:?}", app.wizard().unwrap().merge())
+    };
+    let codes: Vec<String> = report.refusals().map(|i| i.code.clone()).collect();
+    eprintln!("refusals: {codes:?}");
+    assert!(codes.iter().any(|c| c == "inverted_scan" || c == "opposed_normals"), "{codes:?}");
+    assert!(!report.warn_would_help(), "merging anyway cannot lift it");
+    assert_eq!((undo_depth(&app), app.session.doc.meshes.len()), (depth, 2), "nothing was made, even with warn");
 }

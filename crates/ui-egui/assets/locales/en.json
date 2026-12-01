@@ -393,6 +393,7 @@
   "wizard.title": "Many scans",
   "wizard.intro": "Brings several scans of one part into one mesh. Each step shows what it would do before it does it; Back undoes the step you leave.",
   "wizard.gone": "The scans of the Many scans wizard are gone: the wizard was closed.",
+  "wizard.gone_kept": "The Many scans wizard was closed because a scan or the document changed. What it already applied stays in the document: undo it by hand if you do not want it.",
   "wizard.step.pick": "Choose the scans",
   "wizard.step.pick.hint": "Tick two or more meshes of the same part, in the order they were scanned: each is aligned onto the one before it.",
   "wizard.step.pairs": "Align the pairs",

@@ -9,11 +9,15 @@
 //! commands (in the background, as a script would call them) are in [`crate::multiscan_panel`];
 //! the wizard adds no geometry of its own.
 //!
-//! Undo: the wizard records the undo steps its own commands made by comparing the history's
-//! labels before and after each of them (an applied alignment and a merge make one step, a
-//! proposal or a refusal none). Going back a step, and cancelling, undo exactly those steps, and
-//! only while the history still ends with them: if something else was done meanwhile, the wizard
-//! says so and leaves the document alone.
+//! Undo: the wizard records the undo steps its own commands made by watching the history's
+//! counters ([`Obs`]: a count of all steps ever recorded, which also grows when the oldest step is
+//! dropped at the depth limit, the length, and an epoch that changes with a new or opened
+//! document). An applied alignment and a merge make one step, a proposal or a refusal none. While
+//! the wizard has made no step its baseline follows the history, so what the user does in the
+//! panels before the first alignment is not the wizard's business. Once it has made one, anything
+//! else that changes the history (a command, an undo or redo outside the wizard) makes it stale:
+//! it says so, refuses to go on, back or cancel (nothing is undone that is not its own) and offers
+//! to close without undoing. Going back a step, and cancelling, undo exactly the steps recorded.
 pub mod report;
 #[cfg(test)]
 mod tests;
@@ -29,6 +33,17 @@ pub const PAIR_COMMAND: &str = "align.pair_coarse";
 pub const GLOBAL_COMMAND: &str = "align.global";
 /// The merge into one mesh.
 pub const MERGE_COMMAND: &str = "mesh.merge";
+
+/// What the wizard reads of the document's undo history.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Obs {
+    /// Changes with a new or opened document (the history was cleared).
+    pub epoch: u64,
+    /// Steps ever recorded.
+    pub pushes: u64,
+    /// Steps that can be undone now.
+    pub len: usize,
+}
 
 /// A step of the wizard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -264,15 +279,21 @@ pub struct Wizard {
     running: Option<Purpose>,
     /// The step each undo step the wizard made belongs to, oldest first.
     ledger: Vec<Step>,
-    /// The undo labels after the last of them (what the history must still end with).
-    labels: Vec<String>,
+    /// The history as the wizard left it: after its last step, or, while it has made none, as
+    /// last seen.
+    mark: Obs,
+    /// Has something else changed the history since the wizard's last step?
+    stale: bool,
+    /// A command of the wizard made steps it cannot tell from others': nothing it did can be
+    /// undone with confidence any more, until it is closed.
+    lost: bool,
 }
 
 impl Wizard {
-    /// A wizard at its first step, with `preselected` scans chosen; `history` is the labels of
-    /// the undo steps the document has now.
+    /// A wizard at its first step, with `preselected` scans chosen; `history` is the document's
+    /// undo history now.
     #[must_use]
-    pub fn new(history: &[String], preselected: Vec<ObjectId>) -> Self {
+    pub fn new(history: &Obs, preselected: Vec<ObjectId>) -> Self {
         Wizard {
             step: Step::Pick,
             scans: preselected,
@@ -285,7 +306,9 @@ impl Wizard {
             problem: None,
             running: None,
             ledger: Vec::new(),
-            labels: history.to_vec(),
+            mark: *history,
+            stale: false,
+            lost: false,
         }
     }
 
@@ -355,6 +378,36 @@ impl Wizard {
         self.running
     }
 
+    /// Looks at the history: follows it while the wizard has made no step, and notices when
+    /// something else changed it after one. False: it is another document.
+    pub fn observe(&mut self, history: &Obs) -> bool {
+        if history.epoch != self.mark.epoch {
+            return false;
+        }
+        if self.lost {
+            self.stale = true;
+            self.problem = Some(Problem::Stale);
+        } else if self.ledger.is_empty() {
+            self.mark = *history;
+            self.stale = false;
+        } else if *history == self.mark {
+            if self.stale && self.problem == Some(Problem::Stale) {
+                self.problem = None;
+            }
+            self.stale = false;
+        } else {
+            self.stale = true;
+            self.problem = Some(Problem::Stale);
+        }
+        true
+    }
+
+    /// Has something else changed the history since the wizard's last step?
+    #[must_use]
+    pub fn stale(&self) -> bool {
+        self.stale
+    }
+
     /// Records that something outside a command failed (an undo), for the panel to say.
     pub fn fail(&mut self, message: String) {
         self.problem = Some(Problem::Engine(message));
@@ -382,6 +435,7 @@ impl Wizard {
     #[must_use]
     pub fn can_next(&self) -> bool {
         self.running.is_none()
+            && !self.stale
             && match self.step {
                 Step::Pick => self.scans.len() >= 2,
                 Step::Pairs => self.pairs_resolved(),
@@ -404,27 +458,61 @@ impl Wizard {
                 }
                 _ => Vec::new(),
             },
-            (Step::Global, GlobalState::Proposed(r)) => r
-                .scans
-                .iter()
-                .filter(|s| s.placed && !s.fixed && (s.held_by_loop || self.weak.contains(&s.index)))
-                .filter_map(|s| self.scans.get(s.index).map(|id| (*id, s.matrix)))
-                .collect(),
+            (Step::Global, GlobalState::Proposed(r)) => {
+                let moving = self.moving_scans(r);
+                r.scans
+                    .iter()
+                    .filter(|s| moving.contains(&s.index))
+                    .filter_map(|s| self.scans.get(s.index).map(|id| (*id, s.matrix)))
+                    .collect()
+            }
             _ => Vec::new(),
         }
     }
 
+    /// The scans an apply would move: those held by a loop, the weakly held ones the user
+    /// accepted, and the weakly held ones between an accepted one and the fixed scan (they move
+    /// with it, or its pose would not fit the others).
+    fn moving_scans(&self, r: &GlobalReport) -> BTreeSet<usize> {
+        let movable = |i: usize| r.scans.iter().find(|s| s.index == i).filter(|s| s.placed && !s.fixed);
+        let mut moving: BTreeSet<usize> = r
+            .scans
+            .iter()
+            .filter(|s| s.placed && !s.fixed && (s.held_by_loop || self.weak.contains(&s.index)))
+            .map(|s| s.index)
+            .collect();
+        let mut frontier: Vec<usize> = moving.iter().copied().collect();
+        while let Some(i) = frontier.pop() {
+            let parent = movable(i).filter(|s| s.weakly_held()).and_then(|s| s.weak_parent);
+            if let Some(p) = parent.filter(|p| movable(*p).is_some_and(|s| s.weakly_held()))
+                && moving.insert(p)
+            {
+                frontier.push(p);
+            }
+        }
+        moving
+    }
+
     /// Does something the user did: the effects to carry out. Ignored while a command runs.
-    pub fn act(&mut self, action: Action, history: &[String]) -> Effects {
+    pub fn act(&mut self, action: Action, history: &Obs) -> Effects {
         if self.running.is_some() {
             return Effects::default();
+        }
+        self.observe(history);
+        if self.stale {
+            // only leaving is safe: nothing the wizard did can be told from what was done since
+            return if action == Action::Leave {
+                Effects { close: true, ..Effects::default() }
+            } else {
+                Effects::default()
+            };
         }
         self.problem = None;
         match action {
             Action::ToggleScan(id) => self.toggle_scan(id),
             Action::Next => self.next(),
-            Action::Back => self.back(history),
-            Action::Cancel => self.cancel(history),
+            Action::Back => self.back(),
+            Action::Cancel => self.cancel(),
             Action::Leave => Effects { close: true, ..Effects::default() },
             Action::AcceptPair => self.accept_pair(),
             Action::RejectPair => self.reject_pair(),
@@ -437,14 +525,14 @@ impl Wizard {
             Action::SetTolerance(t) => self.edit_options(|o| o.tolerance = t),
             Action::SetName(n) => self.edit_options(|o| o.name = n),
             Action::Merge => self.run_merge(),
-            Action::RetryMerge => self.retry_merge(history),
+            Action::RetryMerge => self.retry_merge(),
             Action::Finish => self.finish(),
         }
     }
 
     /// Takes the outcome of the command that ran for `purpose`; `history` is the labels of the
     /// undo steps the document has now.
-    pub fn on_result(&mut self, purpose: Purpose, result: Result<Value, String>, history: &[String]) -> Effects {
+    pub fn on_result(&mut self, purpose: Purpose, result: Result<Value, String>, history: &Obs) -> Effects {
         if self.running != Some(purpose) {
             return Effects::default();
         }
@@ -518,21 +606,17 @@ impl Wizard {
         }
     }
 
-    /// Takes back the undo steps of `step`: how many, or `None` (with the problem set) when the
-    /// history no longer ends with the wizard's own steps.
-    fn unwind(&mut self, step: Step, history: &[String]) -> Option<usize> {
+    /// Takes back the undo steps of `step`: how many. The history is as the wizard left it (the
+    /// caller checked), so these are its own steps.
+    fn unwind(&mut self, step: Step) -> usize {
         let n = self.ledger.iter().filter(|s| **s == step).count();
-        if n > 0 && history != self.labels.as_slice() {
-            self.problem = Some(Problem::Stale);
-            return None;
-        }
         self.ledger.retain(|s| *s != step);
-        self.labels.truncate(self.labels.len().saturating_sub(n));
-        Some(n)
+        self.mark.len = self.mark.len.saturating_sub(n);
+        n
     }
 
-    fn back(&mut self, history: &[String]) -> Effects {
-        let Some(undo) = self.unwind(self.step, history) else { return Effects::default() };
+    fn back(&mut self) -> Effects {
+        let undo = self.unwind(self.step);
         match self.step {
             Step::Pick => return Effects::default(),
             Step::Pairs => {
@@ -552,30 +636,36 @@ impl Wizard {
         Effects { undo, ..Effects::default() }
     }
 
-    fn cancel(&mut self, history: &[String]) -> Effects {
+    fn cancel(&mut self) -> Effects {
         let n = self.ledger.len();
-        if n > 0 && history != self.labels.as_slice() {
-            self.problem = Some(Problem::Stale);
-            return Effects::default();
-        }
         self.ledger.clear();
+        self.mark.len = self.mark.len.saturating_sub(n);
         Effects { undo: n, close: true, ..Effects::default() }
     }
 
     /// Notes the undo step a command made (or none): the history now is `history`.
-    fn record(&mut self, step: Step, history: &[String]) {
-        if history == self.labels.as_slice() {
+    fn record(&mut self, step: Step, history: &Obs) {
+        if history.epoch != self.mark.epoch {
+            self.lost = true;
+            self.stale = true;
+            self.problem = Some(Problem::Stale);
             return;
         }
-        let one_more = history.len() == self.labels.len() + 1 && history.starts_with(&self.labels);
+        if history == &self.mark {
+            return;
+        }
+        // one step more; at the depth limit the oldest is dropped, so the length may stay
+        let one_more = history.pushes == self.mark.pushes + 1
+            && (history.len == self.mark.len + 1 || history.len == self.mark.len);
         if one_more {
             self.ledger.push(step);
+            self.mark = *history;
         } else {
-            // something else changed the history: what the wizard did can no longer be undone
-            self.ledger.clear();
+            // something else changed the history too: what the wizard did cannot be told apart
+            self.lost = true;
+            self.stale = true;
             self.problem = Some(Problem::Stale);
         }
-        self.labels = history.to_vec();
     }
 
     // ------------------------------------------------------------------ the pairs
@@ -606,7 +696,7 @@ impl Wizard {
         self.run(PAIR_COMMAND, params, Purpose::AcceptPair(i))
     }
 
-    fn pair_accepted(&mut self, i: usize, outcome: &Value, history: &[String]) -> Effects {
+    fn pair_accepted(&mut self, i: usize, outcome: &Value, history: &Obs) -> Effects {
         if !report::applied(outcome) {
             self.problem = Some(Problem::NothingMoved);
             return Effects::default();
@@ -709,7 +799,7 @@ impl Wizard {
         }
     }
 
-    fn global_applied(&mut self, outcome: &Value, history: &[String]) {
+    fn global_applied(&mut self, outcome: &Value, history: &Obs) {
         let Some(r) = report::global_report(outcome) else {
             self.problem = Some(Problem::Unreadable);
             return;
@@ -761,7 +851,7 @@ impl Wizard {
         self.run(MERGE_COMMAND, params, Purpose::Merge)
     }
 
-    fn merged(&mut self, outcome: &Value, history: &[String]) {
+    fn merged(&mut self, outcome: &Value, history: &Obs) {
         match report::merge_report(outcome) {
             Some(r) if !r.refused && r.id.is_some() => {
                 self.record(Step::Merge, history);
@@ -772,11 +862,11 @@ impl Wizard {
         }
     }
 
-    fn retry_merge(&mut self, history: &[String]) -> Effects {
+    fn retry_merge(&mut self) -> Effects {
         if self.step != Step::Merge {
             return Effects::default();
         }
-        let Some(undo) = self.unwind(Step::Merge, history) else { return Effects::default() };
+        let undo = self.unwind(Step::Merge);
         self.merge = MergeState::Idle;
         Effects { undo, ..Effects::default() }
     }

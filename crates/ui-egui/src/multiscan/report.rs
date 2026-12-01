@@ -111,6 +111,9 @@ pub struct GlobalScan {
     pub placed: bool,
     /// Is it held by a closed loop of strong pairs? False: it hangs on one pair.
     pub held_by_loop: bool,
+    /// For a weakly held scan: the scan its one pair ties it to (nearer the fixed scan). A weakly
+    /// held scan between a scan the user accepts and the fixed one moves along with it.
+    pub weak_parent: Option<usize>,
     /// The motion that brings it into the common frame.
     pub matrix: Matrix,
 }
@@ -210,6 +213,12 @@ pub fn global_report(outcome: &Value) -> Option<GlobalReport> {
                 fixed: flag(s, "fixed"),
                 placed: flag(s, "placed"),
                 held_by_loop: flag(s, "held_by_loop"),
+                weak_parent: s
+                    .get("weak_pair")
+                    .and_then(Value::as_array)
+                    .and_then(|p| p.first())
+                    .and_then(Value::as_u64)
+                    .and_then(|n| usize::try_from(n).ok()),
                 matrix: matrix(s.get("matrix")?)?,
             })
         })
