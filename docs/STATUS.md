@@ -475,7 +475,7 @@ fałszywa odmowa poprawnych danych, awaria, zawieszenie i wada scalania ustawion
 Windows przez skrypt poza repozytorium; lokalny korpus 13 skanów jest tylko na Macu.
 
 Stan na 2026-11-25 (sesja P9): scalone #128 (8a599f0) i #123 (4f29bef), oba po pełnym zestawie CI na trzech systemach;
-wersja 0.3.0 została wydana bez nich, więc oba są w `[Unreleased]` i wejdą do 0.3.1. #128: skan 2 z `review` 97,87 % na
+wersja 0.3.0 została wydana bez nich, więc oba weszły dopiero do 0.4.0 (niżej). #128: skan 2 z `review` 97,87 % na
 `pass` 99,34 %; korpus (`scan.to_solid`, domyślne, tolerancja 0,2 mm): skany 1, 7, 10–13 w zakresie 99,90–100,0 %,
 skan 8 z `units: "m"` 99,78 %, otwarte skany 4, 5, 6 i 9 w zakresie 99,76–99,97 % (`review` przez otwarty brzeg),
 skan 3 `fail` 73,56 %; każdy na poziomie `main` sprzed zmiany albo wyżej. #123: `mesh.merge` po 9 rundach przeglądu,
@@ -483,3 +483,13 @@ tabela korpusu bez zmian między wersjami gałęzi, bez odmowy na żadnym z 13 s
 „Dług techniczny”. Po M4 odblokowane: M5 (kreator wielu skanów), R4 (kody błędów) i O8 (zszycie arkuszy w bryłę); scalone
 zaraz po nich: #174 (`p9-snapfold`, krucha ścieżka łączenia łat; 761c2cd). Od 2026-11-24 budowanie i testy lokalne biegną tylko na Macu
 (komputer z Windows wyłączony).
+
+Stan na 2026-12-01: wydanie 0.4.0 (decyzja właściciela z 2026-11-30: 0.4.0 zamiast 0.3.1, bo dochodzą dwie komendy,
+`mesh.merge` i `surface.sew`, oraz nowy solidcore). #180 scalony po pełnym zestawie CI, tag `v0.4.0` na commicie scalenia
+3000f96, strona wydania z czterema paczkami (Linux, macOS zip i dmg, Windows) i `SHA256SUMS.txt`; sumy sprawdzone ze
+skrótami GitHuba. Pierwsza próba pakowania macOS padła na `hdiutil create` („No space left on device”), ponowiona przeszła:
+krok obrazu dysku w `xtask/src/dist.rs` nie ma jawnego rozmiaru ani ponowienia, a nocne przebiegi pomijają pakowanie, więc
+pakowanie macOS jest sprawdzane tylko przy tagu (dług). Niesprawdzone przed wydaniem, bez wpływu na jego wynik: anulowanie
+i cofanie `mesh.merge` w oknie aplikacji, jeden wspólny przebieg korpusu 13 skanów na commicie wydania (#128 i #176 były
+mierzone osobno), plik STEP tej wersji otwarty w innym programie CAD (brak PCURVE na ścianach analitycznych do czasu
+tangency-labs/solidcraft#13799).
