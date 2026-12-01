@@ -199,7 +199,7 @@ fn settings(i: &WrapIn) -> CmdResult<Settings> {
     };
     let max_patches = i.max_patches.unwrap_or(MAX_PATCHES);
     if !(12..=PATCH_LIMIT).contains(&max_patches) {
-        return Err(CmdError::params(msg::wrap::MAX_PATCHES_BELOW_MINIMUM, [PATCH_LIMIT.to_string()]));
+        return Err(CmdError::params(msg::wrap::MAX_PATCHES_OUT_OF_RANGE_12, [PATCH_LIMIT.to_string()]));
     }
     Ok(Settings { tolerance, min_within, refine: Refine::parse(i.refine.as_deref())?, max_patches, crease_deg, g1 })
 }

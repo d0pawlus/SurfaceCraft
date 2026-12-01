@@ -8,7 +8,8 @@ pub const CONTINUITY_MUST_BE_G1_OR_G0: Message =
 pub const CREASE_DEG_OUT_OF_RANGE: Message =
     Message::new("crease_deg_out_of_range", "crease_deg must be within 1..={}");
 /// `max_patches must be 12..={}`
-pub const MAX_PATCHES_BELOW_MINIMUM: Message = Message::new("max_patches_below_minimum", "max_patches must be 12..={}");
+pub const MAX_PATCHES_OUT_OF_RANGE_12: Message =
+    Message::new("max_patches_out_of_range_12", "max_patches must be 12..={}");
 /// `refine must be "adaptive" or "uniform", not "{}"`
 pub const REFINE_MUST_BE_ADAPTIVE_OR_UNIFORM: Message =
     Message::new("refine_must_be_adaptive_or_uniform", "refine must be \"adaptive\" or \"uniform\", not \"{}\"");
@@ -22,7 +23,7 @@ pub const THE_SCAN_GAVE_NO_PATCHES: Message = Message::new("the_scan_gave_no_pat
 pub const ALL: &[Message] = &[
     CONTINUITY_MUST_BE_G1_OR_G0,
     CREASE_DEG_OUT_OF_RANGE,
-    MAX_PATCHES_BELOW_MINIMUM,
+    MAX_PATCHES_OUT_OF_RANGE_12,
     REFINE_MUST_BE_ADAPTIVE_OR_UNIFORM,
     THE_MESH_IS_EMPTY_OR_INVALID,
     THE_SCAN_GAVE_NO_PATCHES,

@@ -84,8 +84,76 @@ pub const TRIANGLES_WITH_REGION: Message =
 /// `'triangles' needs 'mesh'`
 pub const TRIANGLES_NEEDS_MESH: Message = Message::new("triangles_needs_mesh", "`triangles` needs `mesh`");
 
+/// `gap_tolerance must be positive, at most 1000 mm`
+pub const GAP_TOLERANCE_OUT_OF_RANGE: Message =
+    Message::new("gap_tolerance_out_of_range", "gap_tolerance must be positive, at most 1000 mm");
+/// `point {} is not finite`
+pub const INTERIOR_POINT_NOT_FINITE: Message = Message::new("interior_point_not_finite", "point {} is not finite");
+/// `point {}: weight must be positive, at most 1e6`
+pub const INTERIOR_POINT_WEIGHT_INVALID: Message =
+    Message::new("interior_point_weight_invalid", "point {}: weight must be positive, at most 1e6");
+/// `max_control must be {} to {}`
+pub const MAX_CONTROL_OUT_OF_RANGE: Message = Message::new("max_control_out_of_range", "max_control must be {} to {}");
+/// `max_flatten_triangles must be at most {}`
+pub const MAX_FLATTEN_TRIANGLES_TOO_LARGE: Message =
+    Message::new("max_flatten_triangles_too_large", "max_flatten_triangles must be at most {}");
+/// `{} is a {}, not a body or a surface`
+pub const NOT_A_BODY_OR_SURFACE: Message = Message::new("not_a_body_or_surface", "{} is a {}, not a body or a surface");
+/// `an outline has 1 to {} sides, not {}`
+pub const OUTLINE_SIDE_COUNT_INVALID: Message =
+    Message::new("outline_side_count_invalid", "an outline has 1 to {} sides, not {}");
+/// `'sides' is empty`
+pub const SIDES_EMPTY: Message = Message::new("sides_empty", "`sides` is empty");
+/// `side {}: the edge names a face the body does not have`
+pub const SIDE_EDGE_FACE_MISSING: Message =
+    Message::new("side_edge_face_missing", "side {}: the edge names a face the body does not have");
+/// `side {}: {} has {} edges, there is no edge {}`
+pub const SIDE_EDGE_MISSING: Message =
+    Message::new("side_edge_missing", "side {}: {} has {} edges, there is no edge {}");
+/// `side {}: the body has {} faces, there is no face {}`
+pub const SIDE_FACE_MISSING: Message =
+    Message::new("side_face_missing", "side {}: the body has {} faces, there is no face {}");
+/// `side {}: give 'face' (a polyline side has no face of its own)`
+pub const SIDE_NEEDS_FACE_POLYLINE: Message =
+    Message::new("side_needs_face_polyline", "side {}: give `face` (a polyline side has no face of its own)");
+/// `side {}: give 'face' (the edge has {} faces)`
+pub const SIDE_NEEDS_FACE_SHARED_EDGE: Message =
+    Message::new("side_needs_face_shared_edge", "side {}: give `face` (the edge has {} faces)");
+/// `side {} has {} points; 2 to {} are accepted`
+pub const SIDE_POINT_COUNT_INVALID: Message =
+    Message::new("side_point_count_invalid", "side {} has {} points; 2 to {} are accepted");
+/// `side {} has a point that is not finite`
+pub const SIDE_POINT_NOT_FINITE: Message =
+    Message::new("side_point_not_finite", "side {} has a point that is not finite");
+/// `side {}: give 'body' and 'edge', or 'points' (not both, and not neither)`
+pub const SIDE_SOURCE_INVALID: Message =
+    Message::new("side_source_invalid", "side {}: give `body` and `edge`, or `points` (not both, and not neither)");
+/// `side {} has no length`
+pub const SIDE_WITHOUT_LENGTH: Message = Message::new("side_without_length", "side {} has no length");
+/// `at most {} interior points are accepted, not {}`
+pub const TOO_MANY_INTERIOR_POINTS: Message =
+    Message::new("too_many_interior_points", "at most {} interior points are accepted, not {}");
+
 /// Every message of this area.
 pub const ALL: &[Message] = &[
+    GAP_TOLERANCE_OUT_OF_RANGE,
+    INTERIOR_POINT_NOT_FINITE,
+    INTERIOR_POINT_WEIGHT_INVALID,
+    MAX_CONTROL_OUT_OF_RANGE,
+    MAX_FLATTEN_TRIANGLES_TOO_LARGE,
+    NOT_A_BODY_OR_SURFACE,
+    OUTLINE_SIDE_COUNT_INVALID,
+    SIDES_EMPTY,
+    SIDE_EDGE_FACE_MISSING,
+    SIDE_EDGE_MISSING,
+    SIDE_FACE_MISSING,
+    SIDE_NEEDS_FACE_POLYLINE,
+    SIDE_NEEDS_FACE_SHARED_EDGE,
+    SIDE_POINT_COUNT_INVALID,
+    SIDE_POINT_NOT_FINITE,
+    SIDE_SOURCE_INVALID,
+    SIDE_WITHOUT_LENGTH,
+    TOO_MANY_INTERIOR_POINTS,
     AT_MOST_SPHERES_AND_BOXES,
     DEGREE_OUT_OF_RANGE,
     EDGE_OF_COULD_NOT_BE_SAMPLED,

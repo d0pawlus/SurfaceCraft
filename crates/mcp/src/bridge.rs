@@ -62,7 +62,7 @@ impl BridgeBackend {
 
 /// A failure of the bridge itself (the app did not answer, or answered nonsense), in the schema
 /// of an engine failure: kind `failed`, the code `kernel_error` and the text as its one value.
-/// The text is always a JSON string, cut to [`MAX_FAILURE_CHARS`] characters.
+/// The text is always a JSON string, cut to [`MAX_FAILURE_CHARS`] characters (plus the `…` that marks a cut).
 fn failure(message: impl AsRef<str>) -> Value {
     let text = clamp(message.as_ref());
     json!({"kind": "failed", "message": text, "code": "kernel_error", "args": [text]})

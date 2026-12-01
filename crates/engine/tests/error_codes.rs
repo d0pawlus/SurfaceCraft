@@ -251,7 +251,7 @@ fn declared() -> Vec<(String, String, bool)> {
         if !path.components().any(|c| c.as_os_str() == "messages") || path.ends_with("mod.rs") {
             continue;
         }
-        let all_at = text.find("pub const ALL").unwrap_or(text.len());
+        let all_at = text.find("pub const ALL:").unwrap_or(text.len());
         let mut rest = text.as_str();
         while let Some(at) = rest.find("pub const ") {
             rest = &rest[at + "pub const ".len()..];
@@ -277,6 +277,13 @@ fn every_declared_message_is_in_the_all_list_of_its_file() {
     let all = declared();
     assert!(all.len() > 100, "the declarations were read: {}", all.len());
     let unlisted: Vec<&str> = all.iter().filter(|(_, _, listed)| !listed).map(|(n, _, _)| n.as_str()).collect();
+    for (path, text) in crate_sources("engine") {
+        if path.components().any(|c| c.as_os_str() == "messages") && !path.ends_with("mod.rs") {
+            let last = text.rfind(": Message =").unwrap_or(0);
+            let all_at = text.find("pub const ALL:").unwrap_or(0);
+            assert!(all_at > last, "{}: `ALL` must come after the last message", path.display());
+        }
+    }
     assert!(unlisted.is_empty(), "declared but not in `ALL`: {unlisted:?}");
     assert_eq!(all.len(), catalogue().len(), "the declarations and the catalogue agree");
 }
@@ -288,8 +295,12 @@ fn every_site_gives_as_many_values_as_the_template_has_placeholders() {
     let holes: BTreeMap<String, usize> = declared().into_iter().map(|(n, t, _)| (n, t.matches("{}").count())).collect();
     let mut checked = 0usize;
     let mut wrong = Vec::new();
-    for krate in ["engine", "ui-egui"] {
+    let mut unchecked = Vec::new();
+    for krate in ["engine", "ui-egui", "mcp", "ai"] {
         for (path, text) in crate_sources(krate) {
+            if path.components().any(|c| c.as_os_str() == "messages") {
+                continue;
+            }
             let bytes = text.as_bytes();
             let mut from = 0;
             while let Some(at) = text[from..].find("msg::") {
@@ -300,9 +311,10 @@ fn every_site_gives_as_many_values_as_the_template_has_placeholders() {
                 let Some(name) = path_text.rsplit("::").next().filter(|n| holes.contains_key(*n)) else { continue };
                 let after = start + path_text.len();
                 let tail = text[after..].trim_start();
-                let Some(tail) = tail.strip_prefix(',') else { continue };
-                let open = text.len() - tail.trim_start().len();
-                if bytes.get(open) != Some(&b'[') {
+                let open = text.len() - tail.strip_prefix(',').map_or(0, |t| t.trim_start().len());
+                if !tail.starts_with(',') || bytes.get(open) != Some(&b'[') {
+                    let line = text[..start].matches('\n').count() + 1;
+                    unchecked.push(format!("{}:{line}", path.file_name().and_then(|f| f.to_str()).unwrap_or("?")));
                     continue;
                 }
                 checked += 1;
@@ -318,7 +330,24 @@ fn every_site_gives_as_many_values_as_the_template_has_placeholders() {
         }
     }
     assert!(checked > 100, "the sites were read: {checked}");
+    // the uses of a message that are not a failure built in place: the combining of two errors and
+    // the two helpers that take a message as a parameter
+    let allowed = ["stream.rs", "mod.rs"];
+    let stray: Vec<&String> = unchecked.iter().filter(|u| !allowed.iter().any(|a| u.starts_with(a))).collect();
+    assert!(stray.is_empty(), "uses of a message that the scan could not check: {stray:?}");
+    assert!(unchecked.len() <= 4, "the allowlist is small: {unchecked:?}");
     assert!(wrong.is_empty(), "wrong number of values:\n{}", wrong.join("\n"));
+}
+
+/// `Detail::coded` is the one way a coded failure is made; it is called from the engine's
+/// constructors only.
+#[test]
+fn coded_details_are_made_in_the_engine_only() {
+    for krate in ["mcp", "ai", "ui-egui"] {
+        for (path, text) in crate_sources(krate) {
+            assert!(!text.contains("Detail::coded"), "{} builds a coded detail itself", path.display());
+        }
+    }
 }
 
 #[test]

@@ -243,7 +243,9 @@ fn appended(error: CmdError, extra: &CmdError) -> CmdError {
     match error.class() {
         Some(super::Class::Params) => CmdError::params(message, values),
         Some(super::Class::Unavailable) => CmdError::unavailable(message, values),
-        Some(super::Class::Failed) | None => CmdError::failed(message, values),
+        Some(super::Class::Failed) => CmdError::failed(message, values),
+        // a cancelled command stays cancelled
+        None => error,
     }
 }
 
@@ -393,3 +395,25 @@ pub static COMMANDS: &[CommandSpec] = &[
         store_info
     ),
 ];
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod appended_tests {
+    use super::*;
+
+    #[test]
+    fn a_restore_failure_is_appended_in_a_coded_message_that_keeps_the_class() {
+        let extra = CmdError::Failed("disk full".into());
+        let params = appended(CmdError::Params("bad".into()), &extra);
+        assert!(matches!(&params, CmdError::Coded(super::super::Class::Params, d)
+            if d.code() == Some("error_then_restore_failed") && d.text() == "bad; disk full"));
+        let unavailable = appended(CmdError::Unavailable("busy".into()), &extra);
+        assert_eq!(unavailable.class(), Some(super::super::Class::Unavailable));
+        assert_eq!(unavailable.text(), "busy; disk full");
+    }
+
+    #[test]
+    fn a_cancelled_command_stays_cancelled() {
+        let extra = CmdError::Failed("disk full".into());
+        assert_eq!(appended(CmdError::Cancelled, &extra), CmdError::Cancelled);
+    }
+}

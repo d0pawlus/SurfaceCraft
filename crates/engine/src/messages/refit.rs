@@ -21,9 +21,9 @@ pub const NO_SCAN_POINT_LIES_WITHIN_MAX: Message = Message::new(
 /// `only a body of one shell is refitted (not several solids or cavities)`
 pub const ONLY_A_BODY_OF_ONE_SHELL: Message =
     Message::new("only_a_body_of_one_shell", "only a body of one shell is refitted (not several solids or cavities)");
-/// `{} parameters: name at most 64 in 'params'`
-pub const PARAMETER_NAME_TOO_LONG: Message =
-    Message::new("parameter_name_too_long", "{} parameters: name at most 64 in `params`");
+/// `{} parameters; at most 64 can be refitted at once`
+pub const TOO_MANY_PARAMS: Message =
+    Message::new("too_many_params", "{} parameters; at most 64 can be refitted at once");
 /// `'params' is empty: leave it out to refit every dimension`
 pub const PARAMS_IS_EMPTY_LEAVE_IT_OUT: Message =
     Message::new("params_is_empty_leave_it_out", "`params` is empty: leave it out to refit every dimension");
@@ -76,7 +76,7 @@ pub const ALL: &[Message] = &[
     NO_PARAMETER_AVAILABLE,
     NO_SCAN_POINT_LIES_WITHIN_MAX,
     ONLY_A_BODY_OF_ONE_SHELL,
-    PARAMETER_NAME_TOO_LONG,
+    TOO_MANY_PARAMS,
     PARAMS_IS_EMPTY_LEAVE_IT_OUT,
     THE_BODY_COULD_NOT_BE_MESHED,
     THE_HISTORY_DOES_NOT_REPLAY_INTO,

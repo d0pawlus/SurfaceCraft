@@ -250,6 +250,7 @@ keeps its code; a message with another meaning gets another code.
 
 | Code | English template |
 |---|---|
+| `expression_failed` | {} (`{}`): {} |
 | `parameter_in_use` | parameter `{}` is used by {} |
 | `the_document_holds_expressions_that_do` | the document holds expressions that do not parse: {} |
 
@@ -326,7 +327,7 @@ keeps its code; a message with another meaning gets another code.
 | `no_parameter_available` | no parameter `{}`; available: {} |
 | `no_scan_point_lies_within_max` | no scan point lies within `max_distance` of the body: is the scan aligned to it? |
 | `only_a_body_of_one_shell` | only a body of one shell is refitted (not several solids or cavities) |
-| `parameter_name_too_long` | {} parameters: name at most 64 in `params` |
+| `too_many_params` | {} parameters; at most 64 can be refitted at once |
 | `params_is_empty_leave_it_out` | `params` is empty: leave it out to refit every dimension |
 | `the_body_could_not_be_meshed` | the body could not be meshed to associate the scan to its faces |
 | `the_history_does_not_replay_into` | the history does not replay into a body before the refit |
@@ -440,6 +441,24 @@ keeps its code; a message with another meaning gets another code.
 
 | Code | English template |
 |---|---|
+| `gap_tolerance_out_of_range` | gap_tolerance must be positive, at most 1000 mm |
+| `max_control_out_of_range` | max_control must be {} to {} |
+| `max_flatten_triangles_too_large` | max_flatten_triangles must be at most {} |
+| `too_many_interior_points` | at most {} interior points are accepted, not {} |
+| `interior_point_not_finite` | point {} is not finite |
+| `interior_point_weight_invalid` | point {}: weight must be positive, at most 1e6 |
+| `not_a_body_or_surface` | {} is a {}, not a body or a surface |
+| `side_face_missing` | side {}: the body has {} faces, there is no face {} |
+| `side_needs_face_polyline` | side {}: give `face` (a polyline side has no face of its own) |
+| `side_edge_face_missing` | side {}: the edge names a face the body does not have |
+| `side_needs_face_shared_edge` | side {}: give `face` (the edge has {} faces) |
+| `side_point_count_invalid` | side {} has {} points; 2 to {} are accepted |
+| `side_point_not_finite` | side {} has a point that is not finite |
+| `outline_side_count_invalid` | an outline has 1 to {} sides, not {} |
+| `side_edge_missing` | side {}: {} has {} edges, there is no edge {} |
+| `side_source_invalid` | side {}: give `body` and `edge`, or `points` (not both, and not neither) |
+| `side_without_length` | side {} has no length |
+| `sides_empty` | `sides` is empty |
 | `at_most_spheres_and_boxes` | at most {} spheres and {} boxes |
 | `degree_out_of_range` | degree must be 1..=5 |
 | `edge_of_could_not_be_sampled` | edge {} of {} could not be sampled |
@@ -482,7 +501,7 @@ keeps its code; a message with another meaning gets another code.
 |---|---|
 | `continuity_must_be_g1_or_g0` | continuity must be "g1" or "g0", not "{}" |
 | `crease_deg_out_of_range` | crease_deg must be within 1..={} |
-| `max_patches_below_minimum` | max_patches must be 12..={} |
+| `max_patches_out_of_range_12` | max_patches must be 12..={} |
 | `refine_must_be_adaptive_or_uniform` | refine must be "adaptive" or "uniform", not "{}" |
 | `the_mesh_is_empty_or_invalid` | the mesh is empty or invalid |
 | `the_scan_gave_no_patches` | the scan gave no patches |

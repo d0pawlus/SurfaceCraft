@@ -20,7 +20,7 @@ are pull requests in <https://github.com/d0pawlus/SurfaceCraft>.
   tests keep every code, both locales and the documentation in step. Cancelled commands report the code
   `cancelled` (kind `failed`, as before); `body.from_regions` faces have `skipped`, regions left out by
   `scan.to_solid` have `reason_code`, and skipped attempts have `code`. Free text (errors of the kernel and libraries) has the one code
-  `kernel_error`, with the text as its only value.
+  `kernel_error`, with the text as its only value. `app.describe` on an unknown id now says "no such command" (code `no_such_command`) instead of "unknown command".
 
 ## [0.4.0] - 2026-12-01
 

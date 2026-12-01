@@ -250,10 +250,6 @@ pub struct PatchOut {
     pub warnings: Vec<String>,
 }
 
-fn params(msg: impl Into<String>) -> CmdError {
-    CmdError::Params(msg.into())
-}
-
 /// The numbers of the request, checked.
 struct Settings {
     tolerance: f64,
@@ -265,21 +261,27 @@ struct Settings {
 fn settings(i: &PatchIn) -> CmdResult<Settings> {
     let tolerance = i.tolerance.unwrap_or(DEFAULT_TOLERANCE);
     if !(tolerance.is_finite() && tolerance > 0.0) {
-        return Err(params("tolerance must be positive"));
+        return Err(CmdError::params(msg::common::TOLERANCE_MUST_BE_POSITIVE, []));
     }
     let gap_tolerance = i.gap_tolerance.unwrap_or(DEFAULT_GAP_TOLERANCE);
     if !(gap_tolerance.is_finite() && gap_tolerance > 0.0 && gap_tolerance <= 1e3) {
-        return Err(params("gap_tolerance must be positive, at most 1000 mm"));
+        return Err(CmdError::params(msg::surface::GAP_TOLERANCE_OUT_OF_RANGE, []));
     }
     // a start net larger than the default limit raises the limit with it
     let wanted = i.control.map_or(0, |c| c[0].max(c[1])).min(MAX_CONTROL);
     let max_control = i.max_control.unwrap_or_else(|| DEFAULT_MAX_CONTROL.max(wanted));
     if !(MIN_CONTROL..=MAX_CONTROL).contains(&max_control) {
-        return Err(params(format!("max_control must be {MIN_CONTROL} to {MAX_CONTROL}")));
+        return Err(CmdError::params(
+            msg::surface::MAX_CONTROL_OUT_OF_RANGE,
+            [MIN_CONTROL.to_string(), MAX_CONTROL.to_string()],
+        ));
     }
     let max_flatten = i.max_flatten_triangles.unwrap_or(data::DEFAULT_MAX_FLATTEN);
     if max_flatten > data::MAX_FLATTEN_LIMIT {
-        return Err(params(format!("max_flatten_triangles must be at most {}", data::MAX_FLATTEN_LIMIT)));
+        return Err(CmdError::params(
+            msg::surface::MAX_FLATTEN_TRIANGLES_TOO_LARGE,
+            [(data::MAX_FLATTEN_LIMIT).to_string()],
+        ));
     }
     Ok(Settings { tolerance, max_control, gap_tolerance, max_flatten })
 }
@@ -287,19 +289,22 @@ fn settings(i: &PatchIn) -> CmdResult<Settings> {
 /// The hard and the soft interior points of the request.
 fn interior_points(points: &[PointIn]) -> CmdResult<(Vec<[f64; 3]>, Vec<([f64; 3], f64)>)> {
     if points.len() > MAX_POINTS {
-        return Err(params(format!("at most {MAX_POINTS} interior points are accepted, not {}", points.len())));
+        return Err(CmdError::params(
+            msg::surface::TOO_MANY_INTERIOR_POINTS,
+            [MAX_POINTS.to_string(), points.len().to_string()],
+        ));
     }
     let (mut hard, mut soft) = (Vec::new(), Vec::new());
     for (k, p) in points.iter().enumerate() {
         if !p.at.iter().all(|c| c.is_finite()) {
-            return Err(params(format!("point {k} is not finite")));
+            return Err(CmdError::params(msg::surface::INTERIOR_POINT_NOT_FINITE, [k.to_string()]));
         }
         if p.hard.unwrap_or(false) {
             hard.push(p.at);
         } else {
             let w = p.weight.unwrap_or(1.0);
             if !(w.is_finite() && w > 0.0 && w <= 1e6) {
-                return Err(params(format!("point {k}: weight must be positive, at most 1e6")));
+                return Err(CmdError::params(msg::surface::INTERIOR_POINT_WEIGHT_INVALID, [k.to_string()]));
             }
             soft.push((p.at, w));
         }
