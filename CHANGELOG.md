@@ -29,6 +29,20 @@ are pull requests in <https://github.com/d0pawlus/SurfaceCraft>.
   `scan.to_solid` have `reason_code`, and skipped attempts have `code`. Free text (errors of the kernel and libraries) has the one code
   `kernel_error`, with the text as its only value. `app.describe` on an unknown id now says "no such command" (code `no_such_command`) instead of "unknown command".
 
+### Changed
+
+- `scan.to_solid` with `method: hybrid` merges more groups and snaps more borders onto their
+  primitive. Where the finest tessellation of a new face stops at the mesher's cap of points (its
+  area is then the cap's, not the face's; tangency-labs/solidcraft#17431), its area check reads the
+  area at no finer a chord than twice the distance of the face's boundary from its surface, the floor
+  the display check already used. Thresholds, the border check and every face whose mesh did not
+  cap are unchanged. A neighbouring patch is held to the strict test that no normal turns only when
+  its normal can be read at a majority of the probes (13 of 25, was 4); a patch read at fewer is
+  also taken when the snap leaves it no worse. On the local corpus at 0.2 mm: scans 10 and 11 gain
+  1 and 2 analytic cylinder faces; on scans 6, 11 and 12 the merged faces whose border could not be
+  snapped go from 3, 4 and 2 to 2, 2 and 0 (the faces gained are not snapped); no verdict and no
+  share within the tolerance changes (#183).
+
 ### Fixed
 
 - Nightly builds run again: GitHub started the scheduled runs hours late and a check for 04:00 Warsaw
