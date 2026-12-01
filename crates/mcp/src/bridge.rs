@@ -54,7 +54,7 @@ impl BridgeBackend {
         let v: Value = serde_json::from_str(&line).map_err(|e| failure(e.to_string()))?;
         match (v.get("result"), v.get("error")) {
             (Some(r), _) => Ok(r.clone()),
-            (None, Some(e)) => Err(failure(e.clone())),
+            (None, Some(e)) => Err(failure(error_text(e))),
             _ => Err(failure("malformed reply")),
         }
     }
@@ -62,9 +62,27 @@ impl BridgeBackend {
 
 /// A failure of the bridge itself (the app did not answer, or answered nonsense), in the schema
 /// of an engine failure: kind `failed`, the code `kernel_error` and the text as its one value.
-fn failure(message: impl Into<Value>) -> Value {
-    let message: Value = message.into();
-    json!({"kind": "failed", "message": message.clone(), "code": "kernel_error", "args": [message]})
+/// The text is always a JSON string, cut to [`MAX_FAILURE_CHARS`] characters.
+fn failure(message: impl AsRef<str>) -> Value {
+    let text = clamp(message.as_ref());
+    json!({"kind": "failed", "message": text, "code": "kernel_error", "args": [text]})
+}
+
+/// Longest text of a bridge failure, in characters: what the app sends as an error reaches the
+/// model-facing text of the MCP server, so it is bounded.
+const MAX_FAILURE_CHARS: usize = 4096;
+
+/// `text` cut to [`MAX_FAILURE_CHARS`] characters (on a character boundary), with `…` at the cut.
+fn clamp(text: &str) -> String {
+    match text.char_indices().nth(MAX_FAILURE_CHARS) {
+        Some((cut, _)) => format!("{}…", &text[..cut]),
+        None => text.to_string(),
+    }
+}
+
+/// The error of a reply as text: a string as it is, anything else as compact JSON.
+fn error_text(e: &Value) -> String {
+    e.as_str().map_or_else(|| e.to_string(), str::to_string)
 }
 
 impl Backend for BridgeBackend {
@@ -105,4 +123,36 @@ fn decode_b64(s: &str) -> Option<Vec<u8>> {
         out.extend_from_slice(full.get(..chunk.len().saturating_sub(1))?);
     }
     Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_object_error_becomes_a_bounded_string() {
+        let big = json!({"x": "y".repeat(10_000)});
+        let f = failure(error_text(&big));
+        let text = f["message"].as_str().expect("a string");
+        assert_eq!(text.chars().count(), MAX_FAILURE_CHARS + 1);
+        assert!(text.ends_with('…') && text.starts_with("{\"x\""));
+        assert_eq!(f["args"][0], f["message"]);
+        assert_eq!(f["code"], "kernel_error");
+    }
+
+    #[test]
+    fn a_huge_string_is_clamped_and_a_short_one_is_kept() {
+        let huge = "a".repeat(1024 * 1024);
+        let f = failure(error_text(&json!(huge)));
+        assert_eq!(f["message"].as_str().map(|t| t.chars().count()), Some(MAX_FAILURE_CHARS + 1));
+        assert_eq!(failure(error_text(&json!("bad token")))["message"], "bad token");
+    }
+
+    #[test]
+    fn a_multi_byte_text_is_cut_on_a_character_boundary() {
+        let text = "ł".repeat(MAX_FAILURE_CHARS + 10);
+        let cut = clamp(&text);
+        assert_eq!(cut.chars().count(), MAX_FAILURE_CHARS + 1);
+        assert!(cut.starts_with(&"ł".repeat(MAX_FAILURE_CHARS)));
+    }
 }
