@@ -4,6 +4,7 @@
 //! scans stay as they are; the new mesh is one undo step. Scans that disagree in their overlap by
 //! more than the tolerance, or whose normals oppose, are refused with the numbers (no mesh).
 use super::{CmdError, CmdResult, CommandSpec, ObjRef};
+use crate::message::{Coded, Said};
 use crate::messages as msg;
 use crate::{Session, command};
 use schemars::JsonSchema;
@@ -240,6 +241,10 @@ pub struct MergeIssueOut {
     pub scans: Vec<usize>,
     /// What happened, with the numbers.
     pub message: String,
+    /// The code and the values of `message`, so a front end can say it in its own language
+    /// (one entry; empty for the issue `other`, which has only its text).
+    #[serde(default)]
+    pub message_coded: Vec<Coded>,
 }
 
 /// Time of one stage.
@@ -287,6 +292,9 @@ pub struct MergeOut {
     pub stages: Vec<MergeStageOut>,
     /// In words.
     pub note: String,
+    /// The code and the values of `note` (one entry).
+    #[serde(default)]
+    pub note_coded: Vec<Coded>,
 }
 
 fn topology_out(t: &Topology) -> MergeTopologyOut {
@@ -448,17 +456,20 @@ fn run(meshes: &[Mesh], params: Params, s: &Session) -> CmdResult<(Option<Mesh>,
     Ok((mesh, rep, times))
 }
 
-fn note_of(rep: &Report, triangles: usize) -> String {
+fn note_of(rep: &Report, triangles: usize) -> Said {
     if rep.refused {
-        return "refused: see the issues of severity refusal; nothing was made".into();
+        return Said::new(msg::merge::NOTE_REFUSED, []);
     }
-    format!(
-        "{} scans merged into {triangles} triangles in {} piece(s) with {} boundary loop(s); {:.2} % of the removed area lies within the tolerance of the result; the seam has {} open edge(s)",
-        rep.scans.len(),
-        rep.after.pieces,
-        rep.after.loops,
-        100.0 * rep.checks.removed.share(),
-        rep.seam.open_edges
+    Said::new(
+        msg::merge::NOTE_MERGED,
+        [
+            rep.scans.len().to_string(),
+            triangles.to_string(),
+            rep.after.pieces.to_string(),
+            rep.after.loops.to_string(),
+            format!("{:.2}", 100.0 * rep.checks.removed.share()),
+            rep.seam.open_edges.to_string(),
+        ],
     )
 }
 
@@ -493,6 +504,7 @@ pub(crate) fn merge_cmd(s: &mut Session, i: MergeIn) -> CmdResult<MergeOut> {
     };
     let (mesh, rep, stages) = run(&meshes, Params { tolerance, alignment }, s)?;
     let triangles = mesh.as_ref().map_or(0, Mesh::triangle_count);
+    let note = note_of(&rep, triangles);
     let out = MergeOut {
         id: None,
         refused: rep.refused,
@@ -513,7 +525,8 @@ pub(crate) fn merge_cmd(s: &mut Session, i: MergeIn) -> CmdResult<MergeOut> {
             .collect(),
         triangles,
         stages,
-        note: note_of(&rep, triangles),
+        note: note.text,
+        note_coded: vec![note.coded],
     };
     let Some(mesh) = mesh else {
         s.mark_unchanged();

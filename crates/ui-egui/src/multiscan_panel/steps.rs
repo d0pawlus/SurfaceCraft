@@ -357,7 +357,7 @@ impl SurfaceCraftApp {
         let headline = crate::i18n::find(&key).unwrap_or(issue.code.as_str());
         let scans: Vec<String> = issue.scans.iter().map(|i| self.scan_at(wizard, *i)).collect();
         ui.colored_label(self.tokens.color(token), format!("{headline} ({})", scans.join(", ")));
-        ui.weak(engine_message(&issue.message));
+        ui.weak(crate::i18n::coded_text(&issue.message, &issue.message_coded));
     }
 
     fn refusal_body(&self, ui: &mut egui::Ui, wizard: &Wizard, r: &MergeReport) -> Option<Action> {

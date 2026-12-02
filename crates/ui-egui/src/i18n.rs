@@ -5,7 +5,7 @@
 //! but never an error. The catalogues are embedded; a catalogue that does not parse is empty.
 mod errors;
 
-pub use errors::{Failure, error_text, failure_message, messages_en, messages_pl};
+pub use errors::{Failure, coded_list, coded_text, error_text, failure_message, messages_en, messages_pl};
 
 use serde::{Deserialize, Serialize};
 use std::cell::Cell;

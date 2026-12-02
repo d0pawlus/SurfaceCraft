@@ -14,6 +14,7 @@ pub mod doc;
 pub mod exchange;
 pub mod feature;
 pub mod hybrid;
+pub mod merge;
 pub mod mesh;
 pub mod param;
 pub mod pipeline;
@@ -44,6 +45,7 @@ pub const AREAS: &[(&str, &[Message])] = &[
     ("exchange", exchange::ALL),
     ("feature", feature::ALL),
     ("hybrid", hybrid::ALL),
+    ("merge", merge::ALL),
     ("mesh", mesh::ALL),
     ("param", param::ALL),
     ("pipeline", pipeline::ALL),
