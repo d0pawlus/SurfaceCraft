@@ -6,6 +6,7 @@
 use super::body::{BodyOut, body_out};
 use super::plan::{self, Item, PlanOut, RoleKind};
 use super::{CmdError, CmdResult, CommandSpec, ObjRef};
+use crate::messages as msg;
 use crate::{Session, command};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -25,8 +26,8 @@ type Cloud = (Vec<Point3>, Vec<Vec3>);
 
 /// Points and normals of the region `rid`, normals computed once per mesh.
 fn region_cloud(s: &Session, rid: ObjectId, cache: &mut HashMap<ObjectId, Arc<Vec<Vec3>>>) -> CmdResult<Cloud> {
-    let reg = s.doc.region(rid).ok_or_else(|| CmdError::Params(format!("no region {rid}")))?;
-    let m = s.doc.mesh(reg.mesh).ok_or_else(|| CmdError::Params(format!("no mesh {}", reg.mesh)))?;
+    let reg = s.doc.region(rid).ok_or_else(|| CmdError::params(msg::common::NO_REGION_ID, [rid.to_string()]))?;
+    let m = s.doc.mesh(reg.mesh).ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [reg.mesh.to_string()]))?;
     let normals = cache.entry(reg.mesh).or_insert_with(|| Arc::new(m.mesh.vertex_normals())).clone();
     Ok(region_points(&m.mesh, &normals, &reg.triangles))
 }
@@ -190,13 +191,12 @@ fn extended_spline(
     margin: f64,
     cache: &mut HashMap<ObjectId, Arc<Vec<Vec3>>>,
 ) -> CmdResult<(Surface, [f64; 3])> {
-    let o = s.doc.surface(id).ok_or_else(|| CmdError::Params(format!("no surface {id}")))?;
-    let rid = o.region.ok_or_else(|| {
-        CmdError::Params(format!("surface {id} has no source region (only fitted regions can be extended)"))
-    })?;
+    let o = s.doc.surface(id).ok_or_else(|| CmdError::params(msg::common::NO_SURFACE, [id.to_string()]))?;
+    let rid =
+        o.region.ok_or_else(|| CmdError::params(msg::hybrid::SURFACE_HAS_NO_SOURCE_REGION_ONLY, [id.to_string()]))?;
     let (pts, nrm) = region_cloud(s, rid, cache)?;
-    let field = HeightField::new(&pts, &nrm)
-        .ok_or_else(|| CmdError::Failed("the region is not a single patch over its plane".into()))?;
+    let field =
+        HeightField::new(&pts, &nrm).ok_or_else(|| CmdError::failed(msg::hybrid::THE_REGION_IS_NOT_A_SINGLE, []))?;
     let [[u0, u1], [v0, v1]] = field.domain;
     let d = [[u0 - margin, u1 + margin], [v0 - margin, v1 + margin]];
     let mean: Vec3 = nrm.iter().sum();
@@ -210,7 +210,7 @@ fn extended_spline(
     // a quadratic moving least squares extrapolates noise into a bump at the contour
     let inset = 0.6;
     let (iu0, iu1, iv0, iv1) = (u0 + inset, u1 - inset, v0 + inset, v1 - inset);
-    let ext_fail = || CmdError::Failed("the height field could not be extended over the margin".into());
+    let ext_fail = || CmdError::failed(msg::hybrid::HEIGHT_FIELD_NOT_EXTENDED_OVER_MARGIN, []);
     let mut grid: Vec<Vec<[f64; 3]>> = Vec::with_capacity(g);
     for i in 0..g {
         let x = d[0][0] + (d[0][1] - d[0][0]) * i as f64 / (g - 1) as f64;
@@ -259,7 +259,7 @@ fn extended_spline(
             break;
         }
     }
-    let (spline, _) = best.ok_or_else(|| CmdError::Failed("no extended surface could be fitted".into()))?;
+    let (spline, _) = best.ok_or_else(|| CmdError::failed(msg::hybrid::NO_EXTENDED_SURFACE_COULD_BE_FITTED, []))?;
     Ok((spline, arr(out)))
 }
 
@@ -298,6 +298,9 @@ pub struct FaceOf {
     /// Its role in the plan: `global`, `blend`, `local-subtract`, `local-add` or `skipped`.
     #[serde(default)]
     pub role: String,
+    /// True when the input was left out (`how` says why); false when it was applied.
+    #[serde(default)]
+    pub skipped: bool,
 }
 
 /// Result of `body.from_regions`.
@@ -333,16 +336,15 @@ fn collect_items(
     let mut mesh: Option<ObjectId> = None;
     for r in refs {
         let id = r.resolve(s, ObjectKind::Primitive)?;
-        let o = s.doc.primitive(id).ok_or_else(|| CmdError::Params(format!("no primitive {id}")))?;
+        let o = s.doc.primitive(id).ok_or_else(|| CmdError::params(msg::common::NO_PRIMITIVE, [id.to_string()]))?;
         let prim = o.primitive.clone();
-        let rid = o.region.ok_or_else(|| {
-            CmdError::Params(format!("primitive {id} has no source region (its points give the material side)"))
-        })?;
-        let reg = s.doc.region(rid).ok_or_else(|| CmdError::Params(format!("no region {rid}")))?;
+        let rid =
+            o.region.ok_or_else(|| CmdError::params(msg::hybrid::PRIMITIVE_WITHOUT_SOURCE_REGION, [id.to_string()]))?;
+        let reg = s.doc.region(rid).ok_or_else(|| CmdError::params(msg::common::NO_REGION_ID, [rid.to_string()]))?;
         match mesh {
             None => mesh = Some(reg.mesh),
             Some(m) if m != reg.mesh => {
-                return Err(CmdError::Params("all primitives must come from regions of one mesh".into()));
+                return Err(CmdError::params(msg::hybrid::ALL_PRIMITIVES_MUST_COME_FROM_REGIONS, []));
             }
             Some(_) => {}
         }
@@ -355,6 +357,7 @@ fn collect_items(
                 faces: Vec::new(),
                 how: format!("skipped: {why}"),
                 role: RoleKind::Skipped.name().to_string(),
+                skipped: true,
             }),
         }
     }
@@ -412,22 +415,22 @@ fn item_faces(items: &[Item], plan: &plan::Plan, cuts: &[Cut], built: &hybrid::B
         let Some(role) = plan.roles.get(k) else { continue };
         let Some((how, applied, shape)) = item_outcome(k, plan, cuts, built) else { continue };
         let faces = if applied { hybrid::faces_on_shape(&built.brep, &shape, tol) } else { Vec::new() };
-        out.push(FaceOf { object: it.id, faces, how, role: role.kind.name().to_string() });
+        out.push(FaceOf { object: it.id, faces, how, role: role.kind.name().to_string(), skipped: !applied });
     }
     out
 }
 
 pub(crate) fn from_regions(s: &mut Session, i: FromRegionsIn) -> CmdResult<FromRegionsOut> {
     if i.primitives.is_empty() && i.surfaces.is_empty() {
-        return Err(CmdError::Params("give `primitives` and/or `surfaces`".into()));
+        return Err(CmdError::params(msg::hybrid::GIVE_PRIMITIVES_AND_OR_SURFACES, []));
     }
     if i.primitives.len() + i.surfaces.len() > 256 {
-        return Err(CmdError::Params("at most 256 inputs".into()));
+        return Err(CmdError::params(msg::hybrid::AT_MOST_256_INPUTS, []));
     }
     if let Some(m) = i.margin
         && !(m.is_finite() && (0.0..=1e6).contains(&m))
     {
-        return Err(CmdError::Params("margin must be finite and non-negative".into()));
+        return Err(CmdError::params(msg::hybrid::MARGIN_MUST_BE_FINITE_AND_NON, []));
     }
     let mut cache = HashMap::new();
     let (mut lo, mut hi) = (Vec3::repeat(f64::INFINITY), Vec3::repeat(f64::NEG_INFINITY));
@@ -441,8 +444,9 @@ pub(crate) fn from_regions(s: &mut Session, i: FromRegionsIn) -> CmdResult<FromR
     let mut surf_regions: Vec<(ObjectId, ObjectId)> = Vec::new();
     for r in &i.surfaces {
         let id = r.resolve(s, ObjectKind::Surface)?;
-        let o = s.doc.surface(id).ok_or_else(|| CmdError::Params(format!("no surface {id}")))?;
-        let rid = o.region.ok_or_else(|| CmdError::Params(format!("surface {id} has no source region")))?;
+        let o = s.doc.surface(id).ok_or_else(|| CmdError::params(msg::common::NO_SURFACE, [id.to_string()]))?;
+        let rid =
+            o.region.ok_or_else(|| CmdError::params(msg::hybrid::SURFACE_HAS_NO_SOURCE_REGION, [id.to_string()]))?;
         let (pts, _) = region_cloud(s, rid, &mut cache)?;
         for p in &pts {
             lo = lo.inf(&p.coords);
@@ -451,7 +455,7 @@ pub(crate) fn from_regions(s: &mut Session, i: FromRegionsIn) -> CmdResult<FromR
         surf_regions.push((id, rid));
     }
     if !(lo.iter().chain(hi.iter()).all(|v| v.is_finite())) {
-        return Err(CmdError::Params("the regions have no points".into()));
+        return Err(CmdError::params(msg::hybrid::THE_REGIONS_HAVE_NO_POINTS, []));
     }
     let diag = (hi - lo).norm();
     let margin = i.margin.unwrap_or(0.02 * diag + 3.0);
@@ -469,9 +473,7 @@ pub(crate) fn from_regions(s: &mut Session, i: FromRegionsIn) -> CmdResult<FromR
     snap_axes(&mut cuts);
     let tools: Vec<LocalTool> = plan.tools.iter().map(|t| t.tool.clone()).collect();
     if cuts.is_empty() && free.is_empty() {
-        return Err(CmdError::Failed(
-            "no region is a global cut of the stock (see body.plan_regions for the role of each)".into(),
-        ));
+        return Err(CmdError::failed(msg::hybrid::NO_REGION_IS_A_GLOBAL_CUT, []));
     }
     let adds: Vec<LocalAdd> = plan.adds.iter().map(|t| t.add.clone()).collect();
     let built = hybrid::solid_from_plan(arr(slo), arr(shi), &cuts, &free, &tools, &adds)?;
@@ -479,13 +481,13 @@ pub(crate) fn from_regions(s: &mut Session, i: FromRegionsIn) -> CmdResult<FromR
     let tol = 0.02 * diag.max(1.0) / 10.0 + 1e-3;
     let mut skipped = faces_of.len();
     let of_items = item_faces(&items, &plan, &cuts, &built, tol);
-    skipped += of_items.iter().filter(|f| f.how.starts_with("skipped")).count();
+    skipped += of_items.iter().filter(|f| f.skipped).count();
     faces_of.extend(of_items);
     for (((id, _), f), st) in surf_regions.iter().zip(&free).zip(&built.freeform) {
         let (how, applied) = describe(st);
         let faces = if applied { hybrid::faces_on_spline(&built.brep, &f.surface, tol)? } else { Vec::new() };
         skipped += usize::from(!applied);
-        faces_of.push(FaceOf { object: *id, faces, how, role: "global".to_string() });
+        faces_of.push(FaceOf { object: *id, faces, how, role: "global".to_string(), skipped: !applied });
     }
     let bid = s.doc.add_body(i.name.as_deref().unwrap_or("hybrid"), built.brep);
     Ok(FromRegionsOut { body: body_out(s, bid)?, faces_of, skipped })
@@ -507,16 +509,16 @@ fn square_deg(v: Option<f64>) -> CmdResult<f64> {
     if d.is_finite() && (0.0..=5.0).contains(&d) {
         Ok(d)
     } else {
-        Err(CmdError::Params("square_planes_deg must be between 0 and 5".into()))
+        Err(CmdError::params(msg::hybrid::SQUARE_PLANES_DEG_OUT_OF_RANGE, []))
     }
 }
 
 fn plan_regions(s: &mut Session, i: PlanRegionsIn) -> CmdResult<PlanOut> {
     if i.primitives.is_empty() {
-        return Err(CmdError::Params("give `primitives`".into()));
+        return Err(CmdError::params(msg::hybrid::GIVE_PRIMITIVES, []));
     }
     if i.primitives.len() > 256 {
-        return Err(CmdError::Params("at most 256 inputs".into()));
+        return Err(CmdError::params(msg::hybrid::AT_MOST_256_INPUTS, []));
     }
     let (items, _, scan) = collect_items(s, &i.primitives, &mut HashMap::new(), |_| {})?;
     let p = plan::plan(&items, &scan, square_deg(i.square_planes_deg)?);
@@ -545,10 +547,10 @@ fn replace_face(s: &mut Session, i: ReplaceFaceIn) -> CmdResult<BodyOut> {
     let sid = i.surface.resolve(s, ObjectKind::Surface)?;
     let margin = i.margin.unwrap_or(3.0);
     if !(margin.is_finite() && (0.0..=1e6).contains(&margin)) {
-        return Err(CmdError::Params("margin must be finite and non-negative".into()));
+        return Err(CmdError::params(msg::hybrid::MARGIN_MUST_BE_FINITE_AND_NON, []));
     }
     let (spline, _) = extended_spline(s, sid, margin, &mut HashMap::new())?;
-    let src = s.doc.body(id).ok_or_else(|| CmdError::Params(format!("no body {id}")))?;
+    let src = s.doc.body(id).ok_or_else(|| CmdError::params(msg::common::NO_BODY, [id.to_string()]))?;
     let out = hybrid::replace_face(&src.brep, i.face, &spline)?;
     if let Some(b) = s.doc.body_mut(id) {
         b.brep = Arc::new(out);
@@ -571,7 +573,7 @@ pub struct ExtractFaceIn {
 
 fn extract_face(s: &mut Session, i: ExtractFaceIn) -> CmdResult<BodyOut> {
     let id = i.object.resolve(s, ObjectKind::Body)?;
-    let src = s.doc.body(id).ok_or_else(|| CmdError::Params(format!("no body {id}")))?;
+    let src = s.doc.body(id).ok_or_else(|| CmdError::params(msg::common::NO_BODY, [id.to_string()]))?;
     let sheet = hybrid::extract_face(&src.brep, i.face)?;
     let bid = s.doc.add_body(i.name.as_deref().unwrap_or("face"), sheet);
     body_out(s, bid)
@@ -593,30 +595,31 @@ pub struct TrimIn {
 fn trimmed(s: &mut Session, i: TrimIn, kind: ObjectKind) -> CmdResult<BodyOut> {
     let oid = i.object.resolve(s, kind)?;
     let bid = i.body.resolve(s, ObjectKind::Body)?;
-    let brep = s.doc.body(bid).map(|b| b.brep.clone()).ok_or_else(|| CmdError::Params(format!("no body {bid}")))?;
+    let brep = s
+        .doc
+        .body(bid)
+        .map(|b| b.brep.clone())
+        .ok_or_else(|| CmdError::params(msg::common::NO_BODY, [bid.to_string()]))?;
     let b = brep.as_ref();
     let diag = b.vertices.iter().fold(0.0_f64, |m, v| m.max(v.point.iter().fold(0.0_f64, |a, x| a.max(x.abs()))));
     let tol = 0.002 * diag.max(1.0) + 1e-3;
     let faces = if kind == ObjectKind::Primitive {
-        let o = s.doc.primitive(oid).ok_or_else(|| CmdError::Params(format!("no primitive {oid}")))?;
+        let o = s.doc.primitive(oid).ok_or_else(|| CmdError::params(msg::common::NO_PRIMITIVE, [oid.to_string()]))?;
         let shape = shape_of(&o.primitive);
         hybrid::faces_on_shape(b, &shape, tol)
     } else {
-        let o = s.doc.surface(oid).ok_or_else(|| CmdError::Params(format!("no surface {oid}")))?;
+        let o = s.doc.surface(oid).ok_or_else(|| CmdError::params(msg::common::NO_SURFACE, [oid.to_string()]))?;
         let sheet = o.parent.clone().unwrap_or_else(|| o.sheet.clone());
         let surf = sheet
             .faces
             .first()
             .map(|f| f.surface.clone())
-            .ok_or_else(|| CmdError::Params("the surface has no face".into()))?;
+            .ok_or_else(|| CmdError::params(msg::common::THE_SURFACE_HAS_NO_FACE, []))?;
         // the fitted spline spans the region only; the trimmed face reaches a little past it
         hybrid::faces_on_spline(b, &surf, 1.0)?
     };
     let [face] = faces[..] else {
-        return Err(CmdError::Failed(format!(
-            "expected exactly one face of the body on the object, found {}",
-            faces.len()
-        )));
+        return Err(CmdError::failed(msg::hybrid::FACE_COUNT_MISMATCH, [faces.len().to_string()]));
     };
     let sheet = hybrid::extract_face(b, face)?;
     let id = s.doc.add_body(i.name.as_deref().unwrap_or("trimmed face"), sheet);

@@ -85,11 +85,12 @@ on `main`, see below). There are two kinds of release (owner's decision, 2026-11
 
 - **Official:** only by hand, by the owner: a pushed tag `v*`, or Actions > release > Run workflow
   with an existing tag such as `v0.1.0`.
-- **Nightly:** every day at 04:00 Warsaw time from the head of `main`, published as the pre-release
-  `nightly` (not marked latest), which replaces the previous night's release and moves the `nightly`
-  tag. GitHub cron runs in UTC, so the workflow is scheduled at 02:00 and 03:00 UTC and keeps the run
-  that falls on 04:00 in `Europe/Warsaw` (this follows summer time). A night is skipped when `main` has
-  not changed since the last nightly or when `ci` did not pass on that commit. A nightly can also be
+- **Nightly:** every day, not before 04:00 Warsaw time, from the head of `main`, published as the
+  pre-release `nightly` (not marked latest), which replaces the previous night's release and moves the
+  `nightly` tag. GitHub cron runs in UTC: the workflow is scheduled at 03:05 UTC (04:05 in Warsaw in
+  winter, 05:05 in summer), and GitHub often starts it hours later, so the start time is not checked
+  (until 2026-12-01 a check for 04:00 local time skipped every delayed run). A night is skipped when
+  `main` has not changed since the last nightly or when `ci` did not pass on that commit. A nightly can also be
   started by hand with the tag input `nightly`. Its file names carry the workspace version.
 
 1. **prepare:** checks the tag form (`vX.Y.Z` or `vX.Y.Z-pre`, at most 64 characters), or for a
@@ -108,7 +109,7 @@ on `main`, see below). There are two kinds of release (owner's decision, 2026-11
 1. Set `version` under `[workspace.package]` in `Cargo.toml` to the new version, run
    `cargo update --workspace` so `Cargo.lock` follows, add a `## [X.Y.Z] - date` section to
    `CHANGELOG.md`, and merge it to `main`.
-2. From the commit to release: `git tag v0.2.0 && git push origin v0.2.0`.
+2. From the commit to release: `git tag v0.4.0 && git push origin v0.4.0`.
 3. Wait for the run in the Actions tab. The release page then shows the changelog section of that
    version, the packages and `SHA256SUMS.txt`. A version without a section gets a warning in the run
    and notes that list only the files.

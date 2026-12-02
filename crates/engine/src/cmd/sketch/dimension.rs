@@ -1,6 +1,7 @@
 //! A constraint as a command takes it: a dimension's value may be a number or `{"expr": "..."}`.
 use super::super::param::num::{expr_branch, expr_object};
 use super::super::{CmdError, CmdResult};
+use crate::messages as msg;
 use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -101,11 +102,13 @@ impl ConstraintIn {
     /// The constraint with its expression evaluated, and the expression to keep.
     pub fn evaluated(&self, params: &ParamTable) -> CmdResult<(Constraint, Option<String>)> {
         let Some(text) = &self.expr else { return Ok((self.constraint.clone(), None)) };
-        let v = params.eval(text).map_err(|e| CmdError::Params(format!("dimension (`{text}`): {e}")))?;
+        let v = params.eval(text).map_err(|e| {
+            CmdError::params(msg::sketch::DIMENSION_EXPRESSION_FAILED, [text.to_string(), e.to_string()])
+        })?;
         let c = self
             .constraint
             .with_dimension(v)
-            .ok_or_else(|| CmdError::Params("only a length, distance, radius or angle takes an expression".into()))?;
+            .ok_or_else(|| CmdError::params(msg::sketch::EXPRESSION_NOT_ALLOWED_HERE, []))?;
         Ok((c, Some(text.clone())))
     }
 }
@@ -133,7 +136,7 @@ pub fn with_edit(sk: &Sketch, index: usize, input: Option<&ConstraintIn>, params
             let slot = out
                 .constraints
                 .get_mut(index)
-                .ok_or_else(|| CmdError::Params(format!("constraint {index} does not exist")))?;
+                .ok_or_else(|| CmdError::params(msg::sketch::CONSTRAINT_DOES_NOT_EXIST, [index.to_string()]))?;
             *slot = c;
             match expr {
                 Some(e) => out.dim_exprs.insert(index, e),
@@ -142,7 +145,7 @@ pub fn with_edit(sk: &Sketch, index: usize, input: Option<&ConstraintIn>, params
         }
         None => {
             if index >= out.constraints.len() {
-                return Err(CmdError::Params(format!("constraint {index} does not exist")));
+                return Err(CmdError::params(msg::sketch::CONSTRAINT_DOES_NOT_EXIST, [index.to_string()]));
             }
             out.dim_exprs = out.dim_exprs_without(index);
             out.constraints.remove(index);

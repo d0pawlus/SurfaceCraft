@@ -2,6 +2,7 @@
 use super::{AlignOut, apply_to, out};
 use crate::Session;
 use crate::cmd::{CmdError, CmdResult, ObjRef};
+use crate::messages as msg;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use surfacecraft_align::{SymmetryPlane, WorldPlane, settle_symmetry};
@@ -41,7 +42,11 @@ pub struct SettleOut {
 
 pub(super) fn settle(s: &mut Session, i: SettleIn) -> CmdResult<SettleOut> {
     let id = i.object.resolve(s, ObjectKind::Mesh)?;
-    let mesh = s.doc.mesh(id).map(|m| m.mesh.clone()).ok_or_else(|| CmdError::Params(format!("no mesh {id}")))?;
+    let mesh = s
+        .doc
+        .mesh(id)
+        .map(|m| m.mesh.clone())
+        .ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [id.to_string()]))?;
     let settled = settle_symmetry(&mesh, i.plane)?;
     apply_to(s, id, &i.also, &settled.transform, i.apply)?;
     Ok(SettleOut {

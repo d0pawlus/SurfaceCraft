@@ -6,6 +6,7 @@
 use super::deps::{Dependents, Rescaled, scaled_mesh};
 use crate::Session;
 use crate::cmd::{CmdError, CmdResult, ObjRef};
+use crate::messages as msg;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -94,7 +95,7 @@ pub struct SetUnitsOut {
 }
 
 fn too_big() -> CmdError {
-    CmdError::Params("the converted mesh would not be finite".into())
+    CmdError::params(msg::mesh::CONVERTED_MESH_NOT_FINITE, [])
 }
 
 /// Refuses what cannot be converted: a mesh sized from a length, and a document with objects a
@@ -105,9 +106,7 @@ fn check_settable(obj: &MeshObject, factor: f64, left: LeftAlone, force: bool) -
         return Ok(());
     }
     if obj.rescaled {
-        return Err(CmdError::Params(
-            "this mesh was sized by mesh.scale_from_length: its unit cannot be set; undo that first".into(),
-        ));
+        return Err(CmdError::params(msg::mesh::THIS_MESH_WAS_SIZED_BY_MESH, []));
     }
     if !left.is_empty() && !force {
         let msg = format!(
@@ -123,14 +122,14 @@ fn check_settable(obj: &MeshObject, factor: f64, left: LeftAlone, force: bool) -
 /// surface refuses it before anything changes.
 fn rescale_mesh(s: &mut Session, id: ObjectId, factor: f64) -> CmdResult<Rescaled> {
     let origin = Vec3::new(0.0, 0.0, 0.0);
-    let obj = s.doc.mesh(id).ok_or_else(|| CmdError::Params(format!("no mesh {id}")))?;
+    let obj = s.doc.mesh(id).ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [id.to_string()]))?;
     let scaled = scaled_mesh(&obj.mesh, &origin, factor).ok_or_else(too_big)?;
     let working =
         obj.working.as_ref().map(|w| scaled_mesh(&w.mesh, &origin, factor).ok_or_else(too_big)).transpose()?;
     let deps = Dependents::of(&s.doc, id);
     deps.check(&s.doc)?;
     let done = deps.rescale(&mut s.doc, &origin, factor)?;
-    let obj = s.doc.mesh_mut(id).ok_or_else(|| CmdError::Params(format!("no mesh {id}")))?;
+    let obj = s.doc.mesh_mut(id).ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [id.to_string()]))?;
     obj.mesh = Arc::new(scaled);
     if let (Some(w), Some(m)) = (obj.working.as_mut(), working) {
         w.mesh = Arc::new(m);
@@ -143,11 +142,11 @@ fn rescale_mesh(s: &mut Session, id: ObjectId, factor: f64) -> CmdResult<Rescale
 /// later. The same unit only acknowledges it: nothing is scaled.
 pub(super) fn set_units(s: &mut Session, i: SetUnitsIn) -> CmdResult<SetUnitsOut> {
     let id = i.object.resolve(s, ObjectKind::Mesh)?;
-    let obj = s.doc.mesh(id).ok_or_else(|| CmdError::Params(format!("no mesh {id}")))?;
+    let obj = s.doc.mesh(id).ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [id.to_string()]))?;
     let factor = i.from.mm_per_unit() / obj.source_units.mm_per_unit();
     check_settable(obj, factor, left_alone(&s.doc), i.force)?;
     let done = if factor == 1.0 { Rescaled::default() } else { rescale_mesh(s, id, factor)? };
-    let obj = s.doc.mesh_mut(id).ok_or_else(|| CmdError::Params(format!("no mesh {id}")))?;
+    let obj = s.doc.mesh_mut(id).ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [id.to_string()]))?;
     obj.source_units = i.from;
     obj.units_stated = true;
     // after `force` the caller has overridden the left-alone check: no note about what was done

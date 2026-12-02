@@ -6,8 +6,10 @@
 crates/fit/src/patch.rs
 crates/fit/src/features.rs
 # surface.patch (exception accepted by the owner 2026-11-12): constrained variational B-spline fit is not in solidcore; tangency-labs/solidcraft#759.
+# Grown on 2026-11-15 by the curvature-variation energy (third derivatives) with the owner's consent; part of the same upstream request.
 crates/kernel/src/vpatch.rs
-# scan.to_solid method hybrid (exception accepted by the owner 2026-11-14): pcurves and loops of cone and sphere faces, seam and parameter box, snapping patch borders onto a primitive are not in solidcore; docs/upstream/12-merge-onto-primitive.md
+# scan.to_solid method hybrid (exception accepted by the owner 2026-11-14): pcurves and loops of cylinder, cone and sphere faces, seam and parameter box, snapping patch borders onto a primitive are not in solidcore; docs/upstream/12-merge-onto-primitive.md
+# Cylinders added by the owner on 2026-11-30: the solidcore pin c02c5c5 loses the cylinder label when a face is built through assembly, so the application places cylinders itself as it does cones and spheres; docs/upstream/18-assembly-partial-cylinder-loses-label.md
 crates/kernel/src/merge.rs
 crates/kernel/src/merge/place.rs
 crates/kernel/src/merge/snap.rs
