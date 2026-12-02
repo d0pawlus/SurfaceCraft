@@ -49,6 +49,14 @@ are pull requests in <https://github.com/d0pawlus/SurfaceCraft>.
   time skipped every one of them since 2026-11-25 (#185).
 - The macOS disk image is created with an explicit size and up to three attempts; the first v0.4.0
   build stopped with "No space left on device" (#185).
+- `align.pair_coarse`, `align.global` and every command that builds a rigid motion from a
+  rotation matrix (including a `matrix` given in a command's JSON) always return: the rotation was
+  re-orthonormalised by an iteration with no bound that never ended, or ended at the identity, on
+  some exact half-turns. Noise-free scans make such half-turns (two congruent triangles of one flat
+  face), so the pair search between the synthetic bracket and an inside-out copy of it ran for over
+  20 minutes and could not be cancelled. The rotation nearest to a matrix is now a polar
+  decomposition of at most 64 steps; the inside-out copy is placed in under a second, never as
+  `unique`, with `orientation_issue` saying why (#186).
 
 ## [0.4.0] - 2026-12-01
 
