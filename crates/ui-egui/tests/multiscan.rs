@@ -380,22 +380,35 @@ fn a_new_document_closes_the_wizard_and_restores_the_view() {
     assert_eq!(h.state().camera.target, view, "the view is back where it was");
 }
 
+/// The noise-free bracket and a copy of it 300 mm away turned inside out (its triangles reversed),
+/// put in before the wizard opens. Noise-free scans give the pair search exact half-turns, whose
+/// rotation used to be re-orthonormalised by an iteration without a bound: the pair step never
+/// returned on this pair (#186). It now returns a pose that is not trusted.
+fn app_with_an_inverted_copy() -> (SurfaceCraftApp, Vec<ObjectId>) {
+    let mut app = SurfaceCraftApp::headless();
+    let part = surfacecraft_geom::synth::bracket();
+    let shift = surfacecraft_geom::Transform::translation(surfacecraft_geom::Vec3::new(300.0, 0.0, 0.0));
+    let mut inverted = part.transformed(&shift);
+    for t in &mut inverted.triangles {
+        t.swap(1, 2);
+    }
+    let ids = vec![app.session.doc.add_mesh("good", part), app.session.doc.add_mesh("inside_out", inverted)];
+    (app, ids)
+}
+
 #[test]
 fn a_scan_turned_inside_out_is_refused_and_merging_anyway_is_not_offered() {
-    let (mut app, ids) = app_with_scans(2);
+    let (mut app, _) = app_with_an_inverted_copy();
     app.open_multiscan();
     app.wizard_act(Action::Next);
+    let state = app.wizard().unwrap().current_pair().map(|(_, p)| p.state.clone());
+    let Some(PairState::Proposed(proposal)) = state else { panic!("the pair step returns a proposal: {state:?}") };
+    eprintln!("pair: {} ({})", proposal.verdict, proposal.note);
+    assert!(!proposal.unique, "an inside-out scan is never trusted: {}", proposal.verdict);
     app.wizard_act(Action::RejectPair);
     app.wizard_act(Action::Next);
     app.wizard_act(Action::Next);
     assert_eq!(wizard_step(&app), Step::Merge);
-    // the second scan is turned inside out (its triangles reversed) after the alignment steps
-    let mesh = app.session.doc.meshes.iter_mut().find(|m| m.id == ids[1]).unwrap();
-    let mut inverted = (*mesh.mesh).clone();
-    for t in &mut inverted.triangles {
-        t.swap(1, 2);
-    }
-    mesh.mesh = std::sync::Arc::new(inverted);
     let depth = undo_depth(&app);
 
     app.wizard_act(Action::Merge);
