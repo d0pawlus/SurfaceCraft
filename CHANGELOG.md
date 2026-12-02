@@ -11,6 +11,184 @@ are pull requests in <https://github.com/d0pawlus/SurfaceCraft>.
 
 ## [Unreleased]
 
+### Added
+
+- The desktop and web apps get a "Many scans" wizard (Align stage, Tools menu) that walks through
+  `align.pair_coarse`, `align.global` and `mesh.merge` in order, with each proposal drawn in the
+  viewport before it is applied: accept or reject each pair, read the loop error of the global
+  alignment (weakly held scans move only when ticked), and merge with the refusals shown (merge
+  anyway is offered only for misalignment). Back undoes the step left and Cancel undoes everything
+  the wizard did, only while nothing else changed the history. The wizard only calls the commands, as
+  a script or MCP client would. (#179)
+- Failures of commands carry a stable code and the values of their message: the JSON a failing command
+  gives (CLI, MCP, scripts, the command log, the app control channel) is now
+  `{"kind", "message", "code", "args"}`; `kind` and `message` are unchanged. The codes are listed in
+  `docs/error-codes.md`. The Polish interface translates failures by code (`messages.pl.json`), and
+  tests keep every code, both locales and the documentation in step. Cancelled commands report the code
+  `cancelled` (kind `failed`, as before); `body.from_regions` faces have `skipped`, regions left out by
+  `scan.to_solid` have `reason_code`, and skipped attempts have `code`. Free text (errors of the kernel and libraries) has the one code
+  `kernel_error`, with the text as its only value. `app.describe` on an unknown id now says "no such command" (code `no_such_command`) instead of "unknown command".
+
+### Changed
+
+- `scan.to_solid` with `method: hybrid` merges more groups and snaps more borders onto their
+  primitive. Where the finest tessellation of a new face stops at the mesher's cap of points (its
+  area is then the cap's, not the face's; tangency-labs/solidcraft#17431), its area check reads the
+  area at no finer a chord than twice the distance of the face's boundary from its surface, the floor
+  the display check already used. Thresholds, the border check and every face whose mesh did not
+  cap are unchanged. A neighbouring patch is held to the strict test that no normal turns only when
+  its normal can be read at a majority of the probes (13 of 25, was 4); a patch read at fewer is
+  also taken when the snap leaves it no worse. On the local corpus at 0.2 mm: scans 10 and 11 gain
+  1 and 2 analytic cylinder faces; on scans 6, 11 and 12 the merged faces whose border could not be
+  snapped go from 3, 4 and 2 to 2, 2 and 0 (the faces gained are not snapped); no verdict and no
+  share within the tolerance changes (#183).
+
+### Fixed
+
+- Nightly builds run again: GitHub started the scheduled runs hours late and a check for 04:00 Warsaw
+  time skipped every one of them since 2026-11-25 (#185).
+- The macOS disk image is created with an explicit size and up to three attempts; the first v0.4.0
+  build stopped with "No space left on device" (#185).
+
+## [0.4.0] - 2026-12-01
+
+Fifteen days and thirteen merged pull requests after 0.3.0. The release closes two gaps that 0.3.0
+listed as limitations: several aligned scans of one part become one mesh, and separate sheets
+are sewn into one body. Organic scans are wrapped closer, and STEP files are now read and written
+through the kernel's own STEP crate.
+
+### Highlights
+
+- **Several scans, one mesh.** `mesh.merge` joins aligned scans of one part into one mesh, keeps one
+  layer where they overlap and reports every pair of scans with numbers (#123).
+- **Sheets into a body.** `surface.sew` sews surfaces and sheet bodies into one body and says
+  whether it is closed (#176).
+- **Closer wraps of organic scans.** `surface.wrap` refits every patch edge and patch to the scan;
+  the one corpus scan that accuracy held at `review` now passes (#128).
+- **Smoother single patches.** `surface.patch` with soft sides damps the texture of a scan without
+  flattening the shape, so more patches continue with G2 (#167).
+- **STEP through the kernel.** Import and export go through solidcore-step on a newer solidcore;
+  every body is checked on the way in and on the way out, and a body that fails is reported instead
+  of written or read (#176).
+- **More analytic faces in hybrid solids.** A group of patches next to a folded patch is no longer
+  held back from its primitive (#174).
+
+### Added
+
+- `mesh.merge`: merges aligned scans of one part into one new mesh. Where scans overlap one layer is
+  kept (the scan in which the surface lies farthest from its own border), the seam is closed by ball
+  pivoting on scanned surface only, and kept vertices stay where they are (seam vertices of later
+  scans move onto coinciding ones of earlier scans by at most a quarter of the tolerance). Scans that
+  disagree in their overlap by more than the tolerance, or that lie over each other farther apart with
+  nothing tying them, are refused with the numbers unless `alignment` is `"warn"`; scans whose normals
+  oppose or that have a patch turned inside out are always refused; scans that meet and also lie over
+  each other are reported (`layers_apart`); scans apart in space are merged as a union of pieces with
+  a notice. The report gives per scan what was kept and removed, the residual of every pair, the
+  seam, the topology before and after, how far the removed surface lies from the result and whether
+  two layers were left (#123).
+- `surface.sew`: sews surfaces and sheet bodies (`objects`) into one body within `tolerance` (default
+  0.02 mm, at most 1 mm) and reports `closed`, `open_edges`, `faces` and `volume`; the body counts
+  as closed only with a positive finite volume. Six `surface.patch` patches over the faces of a
+  block give a closed solid of the block's volume (#176).
+- `import.step` lists the bodies it refuses (`refused`) with the reason, next to those it reads
+  (#176).
+
+### Changed
+
+- `surface.wrap` fits closer to organic scans: every patch edge and patch is refitted to the scan by
+  least squares (edges with the parameters of their spacing along the curve; not on the open rim of
+  a scan, not with `continuity: g1` (which keeps the plain search, without the stop margin below),
+  and only when it lies closer to the scan, loses no point that reached it, stays within half its
+  size of the straight chord or the plain patch and faces like the plain patch), and the adaptive
+  rounds held at `max_patches` go on at the cap while each raises the share within the tolerance by
+  at least 0.1 percentage point, past `min_within` too, instead of stopping at the first round cut
+  to the cap. Below the cap the adaptive rounds stop once the share reaches `min_within` plus three
+  quarters of what it leaves out (99.75 % for 99 %; `within_tolerance` is still judged by
+  `min_within`). The one corpus scan held at `review` by accuracy now passes (97.87 to 99.34 %
+  within 0.2 mm at 60 000 patches), no corpus scan has a lower share, and the corpus takes about a
+  fifth more computing time.
+- `surface.patch`: a patch whose sides are all soft is fitted with a curvature-variation energy
+  (third derivatives) that damps the fine texture of a scan without flattening the curvature of
+  the shape. The energy is relaxed in steps only as far as the scan data need to come within
+  `tolerance`, and the control net starts from the number of data points again (the 6 by 6 start
+  of 0.3.0 is gone). Such a patch is closer to the scan than in 0.3.0 and its curvature is smooth
+  enough to continue with G2: on the Artec corpus G2 holds its 5 % target at 9 of 12 sites with
+  errors of 0.03 to 3.5 % (8 of 12 at 0.5 to 4.8 % in 0.3.0). [#167]
+- Ray and segment tests against triangles (`geom::tri::ray_hit`, used by picking, ray casts and the
+  crossing checks) decide that a ray is parallel to a triangle relative to their size, not by an
+  absolute bound: hits on triangles smaller than about 2e-5 units (a part in metres) are now found
+  (#158).
+- `scan.to_solid`, freeform method (and `thickness`): a closed patch network whose body has no
+  positive volume is not a closed solid, the same rule as for the primitives method: the issue
+  `no_solid` is raised and the verdict is never `pass` (`review` when the network covers the scan,
+  as for an open sheet); such a body also counts as not closed in the larger-cap retry, the rebuild
+  and the comparison of `auto` (#158).
+
+- STEP import and export go through solidcore-step on solidcore c02c5c5 (was 4f2da85); the writer
+  adapted from SolidCraft is removed. Files are AP242 with one product named after the file and
+  bodies named `<name> 1`, `<name> 2`, …; sheets and solids go to separate files as before. Before
+  a file is read, the geometry its faces and edges would hold is estimated and a file beyond the
+  limits is refused; every body read or written passes a structural and geometric check and a check
+  that its edges are used once in each direction. A face on a cylinder, cone, sphere or torus is
+  written without PCURVEs on this kernel version (planes and spline faces keep theirs); see "Known
+  limitations". Export of a sheet of 16 224 patches takes 2.0 s and its import 7.6 s (#176).
+- `scan.to_solid`, segmentation: a cone flatter than 70 degrees (half angle) is judged by its radius
+  of curvature and no longer protected as a large primitive because of its share of the scan; cones
+  up to 70 degrees (chamfers, countersinks, drill points) are judged as before (#176).
+- `scan.to_solid` with `method: hybrid`: a patch that was already folded or collapsed before the
+  group next to it is drawn onto its primitive holds that group back only when the move makes it
+  worse, and the face of a group that is not drawn onto its primitive is checked on a display mesh
+  no finer than twice its distance from the surface. On the local corpus one scan gets all three of
+  its groups (edge gap 0.185 mm to none), one 31 analytic faces instead of 30 and one 50 instead of
+  44 (#174).
+- `align.auto`, turned parts: the symmetry check reads each sector's outer radius at the 0.95
+  quantile (was 0.99), so a patch of debris on the side no longer hides the symmetry (#176).
+- Internal: functions over the 50-line limit in the planner, refit, retopology, feature network and
+  the PLY and IGES code were split with no change of behaviour (#163).
+
+### Fixed
+
+- `mesh.fill_holes` and `mesh.clean` (smooth fill), and so `scan.to_solid`: a smooth patch that
+  would pass through the mesh or through itself (the thin-plate fairing continued a curved rim past
+  itself) is faired again as a membrane, which stays within its loop's convex hull, when that one
+  does not cross. On the square cap of a sphere the crossing cap made the wrapped solid read a
+  negative `body.volume` (the kernel's healer turned the self-crossing solid inside out) (#158).
+
+- A patch network of several faces can be thickened into a solid; the kernel refused it before
+  (#176).
+- Desktop control channel: the app reads a request and the MCP bridge a reply line only up to a
+  limit (64 MiB and 128 MiB), enforced while reading, so a local process cannot make either hold an
+  endless line in memory; a line that is too long or not UTF-8 ends the connection with an error
+  (#175).
+
+### Build
+
+- CodeQL runs with an advanced setup that cancels older scans and skips draft pull requests (#166);
+  draft and full runs of a pull request no longer cancel each other (#177).
+
+### Known limitations
+
+- Builds are not code-signed. Windows SmartScreen and macOS Gatekeeper warn on first start; check
+  downloads against `SHA256SUMS.txt`.
+- macOS builds are for Apple silicon only.
+- STEP files carry no PCURVEs on cylinder, cone, sphere and torus faces until the kernel writes them
+  (tangency-labs/solidcraft#13799); files written by this version have not been opened in other CAD
+  programs.
+- `mesh.merge` expects scans that are already aligned. A displacement the geometry does not show
+  (along a flat face, along the axis of a rod) is not detected; `docs/guides/align-scan.md` lists
+  the limits. There is no guided flow for several scans in the interface yet.
+- `surface.sew` joins sheets as they are: edges farther apart than `tolerance` stay open and are
+  counted in `open_edges`.
+- `method: hybrid` does not merge torus regions, sphere caps of 90 degrees or more, or bores in an
+  open sheet, and takes 4 to 6 times as long as the freeform call.
+- With `continuity: g1` the wrap is not refitted to the scan, so tangent networks do not gain the
+  accuracy of this release.
+- A scan with `close_handles` gets `review` at best, because the solid is built from a repaired copy.
+- `reduce_to` clusters vertices: it is coarser than `mesh.decimate`, keeps no sharp edges and can
+  leave non-manifold edges. ASCII PLY and OBJ files above the browser limit are still refused.
+- On real scans `scan.to_solid` often answers `review` rather than `pass`. The verdict lists the
+  reason and the next step.
+
 ## [0.3.0] - 2026-11-16
 
 Three days and twenty-one merged feature and fix pull requests after 0.2.0. The release is about harder real
@@ -444,6 +622,7 @@ fitting and freeform patch networks, sketches with a constraint solver, a parame
 history, hybrid solids from primitives and freeform patches, STEP and IGES export, the desktop and
 web applications, the CLI, and the MCP server.
 
+[0.4.0]: https://github.com/d0pawlus/SurfaceCraft/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/d0pawlus/SurfaceCraft/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/d0pawlus/SurfaceCraft/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/d0pawlus/SurfaceCraft/releases/tag/v0.1.0

@@ -3,6 +3,7 @@
 //! with bounding boxes and a level-of-detail pyramid, `surfacecraft_geom::chunked`); the store is
 //! the input of the out-of-core work that follows (display from LOD, deviation, alignment).
 use super::{CmdError, CmdResult, CommandSpec};
+use crate::messages as msg;
 use crate::{Session, command};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -150,7 +151,8 @@ const UNITS_FILE: &str = "units.json";
 #[cfg(not(target_arch = "wasm32"))]
 fn write_units(dir: &std::path::Path, record: UnitsRecord) -> CmdResult<()> {
     let text = serde_json::to_string(&record).map_err(|e| CmdError::Failed(e.to_string()))?;
-    std::fs::write(dir.join(UNITS_FILE), text).map_err(|e| CmdError::Failed(format!("cannot record the units: {e}")))
+    std::fs::write(dir.join(UNITS_FILE), text)
+        .map_err(|e| CmdError::failed(msg::stream::CANNOT_RECORD_THE_UNITS, [e.to_string()]))
 }
 
 /// Largest units record read or replaced: a real record is a few dozen bytes.
@@ -166,13 +168,15 @@ fn take_units_record(dir: &std::path::Path) -> CmdResult<Option<Vec<u8>>> {
     let size = match std::fs::metadata(&path) {
         Ok(meta) => meta.len(),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(CmdError::Failed(format!("cannot read the units record of the store: {e}"))),
+        Err(e) => return Err(CmdError::failed(msg::stream::CANNOT_READ_UNITS_RECORD, [e.to_string()])),
     };
     if size > MAX_UNITS_RECORD {
-        return Err(CmdError::Failed("the units record of the store is too large to replace: remove it first".into()));
+        return Err(CmdError::failed(msg::stream::THE_UNITS_RECORD_OF_THE_STORE, []));
     }
-    let bytes = std::fs::read(&path).map_err(|e| CmdError::Failed(format!("cannot read the units record: {e}")))?;
-    std::fs::remove_file(&path).map_err(|e| CmdError::Failed(format!("cannot replace the units record: {e}")))?;
+    let bytes = std::fs::read(&path)
+        .map_err(|e| CmdError::failed(msg::stream::CANNOT_READ_THE_UNITS_RECORD, [e.to_string()]))?;
+    std::fs::remove_file(&path)
+        .map_err(|e| CmdError::failed(msg::stream::CANNOT_REPLACE_THE_UNITS_RECORD, [e.to_string()]))?;
     Ok(Some(bytes))
 }
 
@@ -181,7 +185,7 @@ fn take_units_record(dir: &std::path::Path) -> CmdResult<Option<Vec<u8>>> {
 fn put_back_units_record(dir: &std::path::Path, previous: Option<Vec<u8>>) -> CmdResult<()> {
     match previous {
         Some(bytes) => std::fs::write(dir.join(UNITS_FILE), bytes)
-            .map_err(|e| CmdError::Failed(format!("cannot restore the units record: {e}"))),
+            .map_err(|e| CmdError::failed(msg::stream::CANNOT_RESTORE_THE_UNITS_RECORD, [e.to_string()])),
         None => Ok(()),
     }
 }
@@ -230,21 +234,18 @@ fn rejected_overwrite(dir: &std::path::Path, previous: Option<Vec<u8>>, error: C
     }
 }
 
-/// `error` with the text of `extra` appended to its message, keeping its kind.
+/// `error` with the text of `extra` appended to its message, keeping its class (the message
+/// `error_then_restore_failed` takes the two texts as its values).
 #[cfg(not(target_arch = "wasm32"))]
 fn appended(error: CmdError, extra: &CmdError) -> CmdError {
-    let note = |m: &str| {
-        format!(
-            "{m}; {}",
-            match extra {
-                CmdError::Params(t) | CmdError::Failed(t) | CmdError::Unavailable(t) => t,
-            }
-        )
-    };
-    match error {
-        CmdError::Params(m) => CmdError::Params(note(&m)),
-        CmdError::Failed(m) => CmdError::Failed(note(&m)),
-        CmdError::Unavailable(m) => CmdError::Unavailable(note(&m)),
+    let message = msg::stream::ERROR_THEN_RESTORE_FAILED;
+    let values = [error.text(), extra.text()];
+    match error.class() {
+        Some(super::Class::Params) => CmdError::params(message, values),
+        Some(super::Class::Unavailable) => CmdError::unavailable(message, values),
+        Some(super::Class::Failed) => CmdError::failed(message, values),
+        // a cancelled command stays cancelled
+        None => error,
     }
 }
 
@@ -295,7 +296,7 @@ fn params_of(i: &ImportStreamIn) -> CmdResult<StoreParams> {
     };
     p.validate().map_err(|e| CmdError::Params(e.to_string()))?;
     if i.scale.is_some_and(|s| !(s.is_finite() && s > 0.0)) {
-        return Err(CmdError::Params("scale must be positive".into()));
+        return Err(CmdError::params(msg::common::SCALE_MUST_BE_POSITIVE, []));
     }
     Ok(p)
 }
@@ -307,7 +308,7 @@ fn import_stream(s: &mut Session, i: ImportStreamIn) -> CmdResult<StoreOut> {
     use surfacecraft_io::stream::import::{StreamImportOptions, import_to_store};
     super::require_files(s)?;
     if i.path.is_empty() || i.store_dir.is_empty() {
-        return Err(CmdError::Params("`path` and `store_dir` must not be empty".into()));
+        return Err(CmdError::params(msg::stream::PATH_AND_STORE_DIR_EMPTY, []));
     }
     let store = params_of(&i)?;
     let opts = StreamImportOptions {
@@ -342,14 +343,14 @@ fn import_stream(s: &mut Session, i: ImportStreamIn) -> CmdResult<StoreOut> {
 
 #[cfg(target_arch = "wasm32")]
 fn import_stream(_s: &mut Session, _i: ImportStreamIn) -> CmdResult<StoreOut> {
-    Err(CmdError::Unavailable("out-of-core import needs files, which the browser build does not have".into()))
+    Err(CmdError::unavailable(msg::stream::OUT_OF_CORE_IMPORT_NEEDS_FILES, []))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 fn store_info(s: &mut Session, i: StoreInfoIn) -> CmdResult<StoreOut> {
     super::require_files(s)?;
     if i.store_dir.is_empty() {
-        return Err(CmdError::Params("`store_dir` must not be empty".into()));
+        return Err(CmdError::params(msg::stream::STORE_DIR_MUST_NOT_BE_EMPTY, []));
     }
     let store = surfacecraft_geom::chunked::disk::open(std::path::Path::new(&i.store_dir))
         .map_err(|e| CmdError::Failed(e.to_string()))?;
@@ -368,7 +369,7 @@ fn store_info(s: &mut Session, i: StoreInfoIn) -> CmdResult<StoreOut> {
 
 #[cfg(target_arch = "wasm32")]
 fn store_info(_s: &mut Session, _i: StoreInfoIn) -> CmdResult<StoreOut> {
-    Err(CmdError::Unavailable("chunk stores need files, which the browser build does not have".into()))
+    Err(CmdError::unavailable(msg::stream::CHUNK_STORES_NEED_FILES, []))
 }
 
 /// `mesh.import_stream` and `mesh.store_info`.
@@ -394,3 +395,25 @@ pub static COMMANDS: &[CommandSpec] = &[
         store_info
     ),
 ];
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod appended_tests {
+    use super::*;
+
+    #[test]
+    fn a_restore_failure_is_appended_in_a_coded_message_that_keeps_the_class() {
+        let extra = CmdError::Failed("disk full".into());
+        let params = appended(CmdError::Params("bad".into()), &extra);
+        assert!(matches!(&params, CmdError::Coded(super::super::Class::Params, d)
+            if d.code() == Some("error_then_restore_failed") && d.text() == "bad; disk full"));
+        let unavailable = appended(CmdError::Unavailable("busy".into()), &extra);
+        assert_eq!(unavailable.class(), Some(super::super::Class::Unavailable));
+        assert_eq!(unavailable.text(), "busy; disk full");
+    }
+
+    #[test]
+    fn a_cancelled_command_stays_cancelled() {
+        let extra = CmdError::Failed("disk full".into());
+        assert_eq!(appended(CmdError::Cancelled, &extra), CmdError::Cancelled);
+    }
+}

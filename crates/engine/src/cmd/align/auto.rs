@@ -2,6 +2,7 @@
 use super::{AlignOut, apply_to, out};
 use crate::Session;
 use crate::cmd::{CmdError, CmdResult, ObjRef};
+use crate::messages as msg;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use surfacecraft_align::{AutoMethod, BaseFace, InPlane, LevelMode, auto_pose};
@@ -63,7 +64,11 @@ fn note_of(method: AutoMethod, confident: bool) -> &'static str {
 
 pub(super) fn auto(s: &mut Session, i: AutoIn) -> CmdResult<AutoOut> {
     let id = i.object.resolve(s, ObjectKind::Mesh)?;
-    let mesh = s.doc.mesh(id).map(|m| m.mesh.clone()).ok_or_else(|| CmdError::Params(format!("no mesh {id}")))?;
+    let mesh = s
+        .doc
+        .mesh(id)
+        .map(|m| m.mesh.clone())
+        .ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [id.to_string()]))?;
     let pose = auto_pose(&mesh, i.mode)?;
     apply_to(s, id, &i.also, &pose.transform, i.apply)?;
     let confident = pose.is_confident();

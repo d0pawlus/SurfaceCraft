@@ -3,6 +3,7 @@
 //! as a new mesh. The scan stays; the rim of an open scan and every vertex away from the handles are
 //! kept; the report says what was cut out and how far it lies from the result.
 use super::{CmdError, CmdResult, CommandSpec, ObjRef};
+use crate::messages as msg;
 use crate::{Session, command};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -119,7 +120,7 @@ pub(crate) fn handle_estimate(mesh: &Mesh) -> (i64, usize) {
 pub(crate) fn size_of(given: Option<f64>, median_edge: f64) -> CmdResult<Option<f64>> {
     match given {
         Some(size) if size.is_finite() && size > 0.0 => Ok(Some(size)),
-        Some(size) => Err(CmdError::Params(format!("max_size must be a positive number of mm, not {size}"))),
+        Some(size) => Err(CmdError::params(msg::mesh::MAX_SIZE_MUST_BE_A_POSITIVE, [size.to_string()])),
         None => {
             let size = DEFAULT_SIZE_EDGES * median_edge;
             Ok((size.is_finite() && size > 0.0).then_some(size))
@@ -133,7 +134,7 @@ pub(crate) fn close(mesh: &Mesh, max_size: f64, tolerance: f64, s: &Session) -> 
     let rep = close_handles(&mut m, &Params { max_size, tolerance }, &s.cancel).map_err(|e| match e {
         HandleError::Cancelled => super::cancelled(),
         HandleError::Params(p) => CmdError::Params(p),
-        HandleError::Invalid(p) => CmdError::Failed(format!("the mesh is invalid: {p}")),
+        HandleError::Invalid(p) => CmdError::failed(msg::mesh::THE_MESH_IS_INVALID, [p.to_string()]),
     })?;
     Ok((m, rep))
 }
@@ -187,11 +188,15 @@ pub(crate) fn close_handles_cmd(s: &mut Session, i: CloseHandlesIn) -> CmdResult
         return Err(super::cancelled());
     }
     let id = i.object.resolve(s, ObjectKind::Mesh)?;
-    let scan = s.doc.mesh(id).map(|m| m.mesh.clone()).ok_or_else(|| CmdError::Params(format!("no mesh {id}")))?;
+    let scan = s
+        .doc
+        .mesh(id)
+        .map(|m| m.mesh.clone())
+        .ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [id.to_string()]))?;
     let tolerance = super::deviation::positive(i.tolerance.unwrap_or(TOLERANCE), "tolerance")?;
     let h = surfacecraft_geom::quality::edge_census(&scan).lengths.median;
     let Some(max_size) = size_of(i.max_size, h)? else {
-        return Err(CmdError::Failed("the mesh has no edges to measure".into()));
+        return Err(CmdError::failed(msg::mesh::MESH_WITHOUT_EDGES, []));
     };
     let (before, _) = handle_estimate(&scan);
     let (mesh, rep) = close(&scan, max_size, tolerance, s)?;

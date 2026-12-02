@@ -1,5 +1,6 @@
 //! `feature.*`: parametric features and the history DAG (design doc §6.4, milestone M5).
 use super::{CmdError, CmdResult, CommandSpec, NoParams, ObjRef};
+use crate::messages as msg;
 use crate::{Session, command};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -45,7 +46,7 @@ pub struct FeatureOut {
 }
 
 fn report(s: &Session, id: ObjectId, failed: usize) -> CmdResult<FeatureOut> {
-    let f = s.doc.feature(id).ok_or_else(|| CmdError::Params(format!("no feature {id}")))?;
+    let f = s.doc.feature(id).ok_or_else(|| CmdError::params(msg::feature::NO_FEATURE, [id.to_string()]))?;
     let body = f.body;
     let (volume, faces, edges) = s.doc.body(body).map_or((None, 0, 0), |b| {
         (surfacecraft_kernel::solid::volume(&b.brep).ok(), b.brep.faces.len(), b.brep.edges.len())
@@ -67,7 +68,7 @@ fn ensure_history(s: &mut Session, body: ObjectId) -> CmdResult<()> {
     if s.doc.features.iter().any(|f| f.body == body) {
         return Ok(());
     }
-    let b = s.doc.body(body).ok_or_else(|| CmdError::Params(format!("no body {body}")))?;
+    let b = s.doc.body(body).ok_or_else(|| CmdError::params(msg::common::NO_BODY, [body.to_string()]))?;
     let (name, brep) = (format!("base {}", b.name), b.brep.clone());
     s.doc.add_feature(&name, FeatureOp::Base { brep }, body);
     Ok(())
@@ -96,7 +97,7 @@ fn push(
     }
     let failed = crate::replay::replay(s);
     if let Some(e) = s.doc.feature(fid).and_then(|f| f.error.clone()) {
-        return Err(CmdError::Failed(format!("{name} failed: {e}")));
+        return Err(CmdError::failed(msg::feature::OPERATION_FAILED, [name.to_string(), e.to_string()]));
     }
     if let Some(n) = body_name
         && s.doc.body(body).is_some()

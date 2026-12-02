@@ -3,6 +3,7 @@ use super::super::{AutoBlock, AutoIn, AutoOut, CmdError, CmdResult};
 use super::field::*;
 use super::layout::*;
 use crate::Session;
+use crate::messages as msg;
 use std::sync::Arc;
 use surfacecraft_doc::{ObjectId, QuadObject, SurfaceObject};
 use surfacecraft_fit::boundary::Outline;
@@ -67,13 +68,10 @@ fn repair_and_measure(layout: &mut QuadMesh, scan: &LayoutScan, tree: &KdTree, f
     let reference = scan_reference(tree, &scan.point_normals, flipped);
     let (set, report) = repair_patches(layout, &scan.scan, radius, &reference);
     if report.failed > 0 {
-        return Err(CmdError::Failed(format!(
-            "{} patches stay flipped against the scan after repair; retopologise again (fewer quads) or clean the region",
-            report.failed
-        )));
+        return Err(CmdError::failed(msg::quad::PATCHES_STAY_FLIPPED_AGAINST_THE_SCAN, [report.failed.to_string()]));
     }
     if set.nets.len() != layout.faces.len() {
-        return Err(CmdError::Failed("the layout has quads with missing edges".into()));
+        return Err(CmdError::failed(msg::quad::THE_LAYOUT_HAS_QUADS_WITH_MISSING, []));
     }
     let dev = deviation(&set, &scan.pts, 12);
     Ok(Measured { radius, set, dev, repaired: report.repaired, unverified: report.unverified, flipped: report.failed })
@@ -240,12 +238,12 @@ pub(in crate::cmd::quad) fn auto_unstructured(
     check_layout(q)?;
     let (pts, point_normals, spacing) = scan_for(s, q)?;
     if pts.len() < 20 {
-        return Err(CmdError::Failed("the region has too few points".into()));
+        return Err(CmdError::failed(msg::quad::THE_REGION_HAS_TOO_FEW_POINTS, []));
     }
     let max_patches = i.max_patches.unwrap_or(6000).clamp(1, MAX_LAYOUT_QUADS);
     let layout = layout_of(q);
     if layout.faces.len() > max_patches {
-        return Err(CmdError::Params(format!("the layout has more than max_patches = {max_patches} quads")));
+        return Err(CmdError::params(msg::quad::THE_LAYOUT_HAS_MORE_THAN_MAX, [max_patches.to_string()]));
     }
     let scan = LayoutScan::from_parts(pts, point_normals, spacing);
     let tree = KdTree::build(&scan.pts);

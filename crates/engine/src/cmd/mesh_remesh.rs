@@ -2,6 +2,7 @@
 //! closed scan (`geom::remesh`), as a new mesh. The original stays; the report says what the
 //! remesh cost (deviation both ways) and what it removed.
 use super::{CmdError, CmdResult, CommandSpec, ObjRef};
+use crate::messages as msg;
 use crate::{Session, command};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -146,7 +147,11 @@ pub(crate) fn remesh_cmd(s: &mut Session, i: RemeshIn) -> CmdResult<RemeshOut> {
         return Err(super::cancelled());
     }
     let id = i.object.resolve(s, ObjectKind::Mesh)?;
-    let scan = s.doc.mesh(id).map(|m| m.mesh.clone()).ok_or_else(|| CmdError::Params(format!("no mesh {id}")))?;
+    let scan = s
+        .doc
+        .mesh(id)
+        .map(|m| m.mesh.clone())
+        .ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [id.to_string()]))?;
     let d = Params::default();
     let params = Params {
         tolerance: i.tolerance.unwrap_or(d.tolerance),

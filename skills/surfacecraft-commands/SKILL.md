@@ -12,6 +12,14 @@ description: Adding or changing a SurfaceCraft command, crate boundaries, the CL
 - A handler never opens a dialog, never blocks on user input, and touches files only through
   `cmd::read_file` / `cmd::write_file` (refused when `Session::allow_files` is false, e.g. web, MCP
   sandbox). Anything that takes a path also accepts inline base64 data or returns it.
+- A failure is built from a declared message: `CmdError::params / failed / unavailable(msg::<area>::NAME, [values as
+  strings])`, where `NAME` is a `Message::new("snake_case_code", "English template with {}")` in
+  `crates/engine/src/messages/<area>.rs` (listed in that file's `ALL`). The JSON of a failure is
+  `{kind, message, code, args}`; front ends match on `kind` and `code`, never on the words, and the
+  Polish interface translates by code from `messages.pl.json`. A new message needs its Polish text in
+  `messages.pl.json`, its English one in `messages.en.json` and a row in `docs/error-codes.md` (the test
+  `crates/ui-egui/tests/error_codes.rs` and `crates/engine/tests/error_codes.rs` fail otherwise). Free
+  text (`CmdError::Failed(String)`, `?` on a foreign error) still works and gets the code `kernel_error` (template `{}`, the text as its one value), keeping its kind; do not decide anything by `contains` or `starts_with` on a message: add a field or a code.
 - Undoable commands are snapshotted by the engine and rolled back on error; do not snapshot yourself.
 - Objects are referenced by `ObjRef` (numeric id or name).
 - Front ends: the desktop/web UI calls `Session::execute` (toolbar, palette, menus); the CLI runs

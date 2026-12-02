@@ -618,13 +618,28 @@ fn edge_distortion(topo: &Topology, pos: &[Vec3], uv: &[[f64; 2]]) -> (f64, f64)
 /// is not connected or has no boundary (a closed surface), more than one boundary loop, a
 /// boundary touching itself, or a linear system that does not converge.
 pub fn flatten(mesh: &Mesh, triangles: &[u32], arap_iterations: usize) -> Result<Flattening, String> {
-    flatten_cancellable(mesh, triangles, arap_iterations, &Cancel::new())
+    flatten_cancellable(mesh, triangles, arap_iterations, &Cancel::new()).map_err(|e| e.to_string())
 }
 
-/// The message of the error [`flatten_cancellable`] returns when `cancel` was set.
-pub const CANCELLED: &str = "cancelled";
+/// Why [`flatten_cancellable`] gave no flattening.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FlattenError {
+    /// `cancel` was set.
+    Cancelled,
+    /// The region does not flatten; the words say why (see [`flatten`] for the cases).
+    Failed(String),
+}
 
-/// [`flatten`] that stops with `Err(CANCELLED)` when `cancel` is set (looked at between steps and
+impl std::fmt::Display for FlattenError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Cancelled => f.write_str("cancelled"),
+            Self::Failed(why) => f.write_str(why),
+        }
+    }
+}
+
+/// [`flatten`] that stops with `Err(FlattenError::Cancelled)` when `cancel` is set (looked at between steps and
 /// every few iterations of the linear solves). Measured (aarch64, `ci` profile, grid discs, 20
 /// relaxation steps): 20 000 triangles 0.3 s, 100 000 triangles 3.4 s, 400 000 triangles 47 s (the
 /// cost grows faster than linearly: the solves need more iterations on a finer grid); callers that
@@ -634,9 +649,12 @@ pub fn flatten_cancellable(
     triangles: &[u32],
     arap_iterations: usize,
     cancel: &Cancel,
-) -> Result<Flattening, String> {
-    let stopped = |r: Result<Flattening, String>| if cancel.is_cancelled() { Err(CANCELLED.to_string()) } else { r };
-    stopped(flatten_steps(mesh, triangles, arap_iterations, cancel))
+) -> Result<Flattening, FlattenError> {
+    match flatten_steps(mesh, triangles, arap_iterations, cancel) {
+        _ if cancel.is_cancelled() => Err(FlattenError::Cancelled),
+        Ok(flat) => Ok(flat),
+        Err(why) => Err(FlattenError::Failed(why)),
+    }
 }
 
 fn flatten_steps(
