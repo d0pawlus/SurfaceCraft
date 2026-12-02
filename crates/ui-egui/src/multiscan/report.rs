@@ -270,8 +270,10 @@ pub struct MergeIssue {
     pub severity: String,
     /// Positions of the scans it is about.
     pub scans: Vec<usize>,
-    /// The engine's message with the numbers (English; the panel translates it).
+    /// The engine's message with the numbers (English).
     pub message: String,
+    /// The code and values of `message`, from which the panel says it in the interface language.
+    pub message_coded: Vec<surfacecraft_engine::message::Coded>,
 }
 
 /// The code of the findings that `alignment: "warn"` turns into warnings.
@@ -330,6 +332,7 @@ pub fn merge_report(outcome: &Value) -> Option<MergeReport> {
                 .filter_map(|n| n.as_u64().and_then(|n| usize::try_from(n).ok()))
                 .collect(),
             message: text(i, "message"),
+            message_coded: crate::i18n::coded_list(i, "message"),
         })
         .collect();
     let after = outcome.get("after").cloned().unwrap_or(Value::Null);

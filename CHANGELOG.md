@@ -28,6 +28,11 @@ are pull requests in <https://github.com/d0pawlus/SurfaceCraft>.
   `cancelled` (kind `failed`, as before); `body.from_regions` faces have `skipped`, regions left out by
   `scan.to_solid` have `reason_code`, and skipped attempts have `code`. Free text (errors of the kernel and libraries) has the one code
   `kernel_error`, with the text as its only value. `app.describe` on an unknown id now says "no such command" (code `no_such_command`) instead of "unknown command".
+- `mesh.merge` results carry the codes of their texts as well: each issue has `message_coded` and
+  the result has `note_coded` (a list of `{"code", "args"}`), next to the English `message` and
+  `note`, which are unchanged. The 28 messages of the merge (codes `merge_*`) are listed in
+  `docs/error-codes.md`, and the Polish interface shows the issues and the note of the "Many scans"
+  wizard in Polish.
 
 ### Changed
 
