@@ -2,6 +2,7 @@
 //! by the caller, measured on the scan (never derived from the fits of the regions), or a
 //! documented fallback.
 use super::{CmdError, CmdResult};
+use crate::messages as msg;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use surfacecraft_deviation::noise_estimate;
@@ -118,7 +119,7 @@ pub(super) fn with_noise(
     if let Some(n) = options.noise
         && !(n.is_finite() && n > 0.0)
     {
-        return Err(CmdError::Params("noise must be a positive number of millimetres".into()));
+        return Err(CmdError::params(msg::region::NOISE_MUST_BE_A_POSITIVE_NUMBER, []));
     }
     if !options.freeform {
         return Ok((options.clone(), None));

@@ -1,8 +1,14 @@
 //! Bridged mode: commands go to a running desktop app over its localhost control channel.
 use crate::Backend;
 use serde_json::{Value, json};
-use std::io::{BufRead, BufReader, Write};
-use std::net::TcpStream;
+use std::io::{BufReader, Write};
+use std::net::{Shutdown, TcpStream};
+use surfacecraft_engine::json_lines::{LineError, read_line_bounded};
+
+/// Longest reply line read from the app. The largest reply is a screenshot: the bridge clamps it
+/// to 4096 x 4096, whose PNG is at most about 64 MiB (RGBA that does not compress) and about
+/// 86 MiB in base64; 128 MiB leaves room for that and for large command results.
+const MAX_REPLY_BYTES: usize = 128 * 1024 * 1024;
 
 /// A connection to a running app.
 pub struct BridgeBackend {
@@ -32,16 +38,51 @@ impl BridgeBackend {
         let id = self.next;
         self.next += 1;
         let msg = json!({"token": self.token, "id": id, "method": method, "params": params});
-        writeln!(self.stream, "{msg}").map_err(|e| json!({"kind": "failed", "message": e.to_string()}))?;
-        let mut line = String::new();
-        self.reader.read_line(&mut line).map_err(|e| json!({"kind": "failed", "message": e.to_string()}))?;
-        let v: Value = serde_json::from_str(&line).map_err(|e| json!({"kind": "failed", "message": e.to_string()}))?;
+        writeln!(self.stream, "{msg}").map_err(|e| failure(e.to_string()))?;
+        let line = match read_line_bounded(&mut self.reader, MAX_REPLY_BYTES) {
+            Ok(Some(line)) => line,
+            Ok(None) => return Err(failure("the app closed the connection")),
+            Err(e) => {
+                if matches!(e, LineError::TooLong(_)) {
+                    // the rest of that reply is still unread: later replies would be misread
+                    let _ = self.stream.shutdown(Shutdown::Both);
+                }
+                return Err(failure(format!("reply from the app: {e}")));
+            }
+        };
+        // a plain JSON value (no typed deserialisation), from a line of bounded length
+        let v: Value = serde_json::from_str(&line).map_err(|e| failure(e.to_string()))?;
         match (v.get("result"), v.get("error")) {
             (Some(r), _) => Ok(r.clone()),
-            (None, Some(e)) => Err(json!({"kind": "failed", "message": e})),
-            _ => Err(json!({"kind": "failed", "message": "malformed reply"})),
+            (None, Some(e)) => Err(failure(error_text(e))),
+            _ => Err(failure("malformed reply")),
         }
     }
+}
+
+/// A failure of the bridge itself (the app did not answer, or answered nonsense), in the schema
+/// of an engine failure: kind `failed`, the code `kernel_error` and the text as its one value.
+/// The text is always a JSON string, cut to [`MAX_FAILURE_CHARS`] characters (plus the `…` that marks a cut).
+fn failure(message: impl AsRef<str>) -> Value {
+    let text = clamp(message.as_ref());
+    json!({"kind": "failed", "message": text, "code": "kernel_error", "args": [text]})
+}
+
+/// Longest text of a bridge failure, in characters: what the app sends as an error reaches the
+/// model-facing text of the MCP server, so it is bounded.
+const MAX_FAILURE_CHARS: usize = 4096;
+
+/// `text` cut to [`MAX_FAILURE_CHARS`] characters (on a character boundary), with `…` at the cut.
+fn clamp(text: &str) -> String {
+    match text.char_indices().nth(MAX_FAILURE_CHARS) {
+        Some((cut, _)) => format!("{}…", &text[..cut]),
+        None => text.to_string(),
+    }
+}
+
+/// The error of a reply as text: a string as it is, anything else as compact JSON.
+fn error_text(e: &Value) -> String {
+    e.as_str().map_or_else(|| e.to_string(), str::to_string)
 }
 
 impl Backend for BridgeBackend {
@@ -50,7 +91,7 @@ impl Backend for BridgeBackend {
         match (r.get("ok"), r.get("err")) {
             (Some(v), _) => Ok(v.clone()),
             (None, Some(e)) => Err(e.clone()),
-            _ => Err(json!({"kind": "failed", "message": "malformed reply"})),
+            _ => Err(failure("malformed reply")),
         }
     }
     fn screenshot(&mut self, w: u32, h: u32) -> Option<Vec<u8>> {
@@ -82,4 +123,36 @@ fn decode_b64(s: &str) -> Option<Vec<u8>> {
         out.extend_from_slice(full.get(..chunk.len().saturating_sub(1))?);
     }
     Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_object_error_becomes_a_bounded_string() {
+        let big = json!({"x": "y".repeat(10_000)});
+        let f = failure(error_text(&big));
+        let text = f["message"].as_str().expect("a string");
+        assert_eq!(text.chars().count(), MAX_FAILURE_CHARS + 1);
+        assert!(text.ends_with('…') && text.starts_with("{\"x\""));
+        assert_eq!(f["args"][0], f["message"]);
+        assert_eq!(f["code"], "kernel_error");
+    }
+
+    #[test]
+    fn a_huge_string_is_clamped_and_a_short_one_is_kept() {
+        let huge = "a".repeat(1024 * 1024);
+        let f = failure(error_text(&json!(huge)));
+        assert_eq!(f["message"].as_str().map(|t| t.chars().count()), Some(MAX_FAILURE_CHARS + 1));
+        assert_eq!(failure(error_text(&json!("bad token")))["message"], "bad token");
+    }
+
+    #[test]
+    fn a_multi_byte_text_is_cut_on_a_character_boundary() {
+        let text = "ł".repeat(MAX_FAILURE_CHARS + 10);
+        let cut = clamp(&text);
+        assert_eq!(cut.chars().count(), MAX_FAILURE_CHARS + 1);
+        assert!(cut.starts_with(&"ł".repeat(MAX_FAILURE_CHARS)));
+    }
 }

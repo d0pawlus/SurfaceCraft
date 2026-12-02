@@ -1,5 +1,6 @@
 //! The judgement of `scan.to_solid` on the primitives method: the outcome of a run, the issues that
 //! keep it from a pass, the next steps worth running and the verdict.
+use super::regions::REASON_RMS_ABOVE_LIMIT;
 use super::{
     DeviationSummary, Issue, LeftOut, MAX_FILL_EDGES, MAX_SURFACE_HINTS, MIN_COVERAGE, MIN_MODELLED_SHARE, Modelled,
     NextStep, Settings, Verdict, coverage_issue, issue, step,
@@ -26,7 +27,7 @@ pub(super) struct Outcome {
 
 impl Outcome {
     pub(super) fn closed(&self) -> bool {
-        self.body.as_ref().is_some_and(|b| b.volume.is_some_and(|v| v.is_finite() && v > 0.0))
+        self.body.as_ref().is_some_and(BodyOut::is_solid)
     }
 
     pub(super) fn skipped(&self) -> usize {
@@ -148,7 +149,7 @@ pub(super) fn next_steps(o: &Outcome, issues: &[Issue], set: &Settings) -> Vec<N
         let why = "moves the analytic faces of the solid onto the scan (planes shift, radii change)";
         steps.push(step("body.refit_faces", json!({"body": b.id, "mesh": o.scan}), why));
     }
-    let freeform = o.left_out.iter().filter(|l| l.reason.starts_with("RMS")).take(MAX_SURFACE_HINTS);
+    let freeform = o.left_out.iter().filter(|l| l.reason_code == REASON_RMS_ABOVE_LIMIT).take(MAX_SURFACE_HINTS);
     for l in freeform {
         let why = "a large region that is no primitive: fit a freeform surface, then pass it in `surfaces` of body.from_regions";
         steps.push(step("surface.fit", json!({"region": l.region, "tolerance": set.tolerance}), why));

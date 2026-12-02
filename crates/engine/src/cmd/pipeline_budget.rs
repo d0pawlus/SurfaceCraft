@@ -34,6 +34,9 @@ impl CallBudget {
         true
     }
 
+    /// The code of the skipped entry that says no extra attempt could start.
+    pub(super) const REFUSAL_CODE: &'static str = "budget_spent";
+
     /// Why no extra attempt can start, for a skipped entry.
     pub(super) fn refusal(&self) -> String {
         format!("the call has used its {MAX_EXTRA_ATTEMPTS} extra attempts")

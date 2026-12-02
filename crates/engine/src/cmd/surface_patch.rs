@@ -11,6 +11,7 @@ mod data;
 mod sides;
 
 use super::{CmdError, CmdResult, CommandSpec, ObjRef};
+use crate::messages as msg;
 use crate::{Session, command};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -144,7 +145,7 @@ pub struct PatchIn {
     /// Relative stiffness of the bending energy against the data (default 0.001); higher is smoother.
     #[serde(default)]
     pub smoothing: Option<f64>,
-    /// Start control net `[u, v]`, 4 to `max_control` per direction; omitted: from the number of data points, or 6 by 6 when every side is soft (the net then grows only until the data are within `tolerance`, so a smaller tolerance gives a closer fit).
+    /// Start control net `[u, v]`, 4 to `max_control` per direction; omitted: from the number of data points.
     #[serde(default)]
     pub control: Option<[usize; 2]>,
     /// Most control points per direction (4 to 24, default 16).
@@ -249,10 +250,6 @@ pub struct PatchOut {
     pub warnings: Vec<String>,
 }
 
-fn params(msg: impl Into<String>) -> CmdError {
-    CmdError::Params(msg.into())
-}
-
 /// The numbers of the request, checked.
 struct Settings {
     tolerance: f64,
@@ -264,21 +261,27 @@ struct Settings {
 fn settings(i: &PatchIn) -> CmdResult<Settings> {
     let tolerance = i.tolerance.unwrap_or(DEFAULT_TOLERANCE);
     if !(tolerance.is_finite() && tolerance > 0.0) {
-        return Err(params("tolerance must be positive"));
+        return Err(CmdError::params(msg::common::TOLERANCE_MUST_BE_POSITIVE, []));
     }
     let gap_tolerance = i.gap_tolerance.unwrap_or(DEFAULT_GAP_TOLERANCE);
     if !(gap_tolerance.is_finite() && gap_tolerance > 0.0 && gap_tolerance <= 1e3) {
-        return Err(params("gap_tolerance must be positive, at most 1000 mm"));
+        return Err(CmdError::params(msg::surface::GAP_TOLERANCE_OUT_OF_RANGE, []));
     }
     // a start net larger than the default limit raises the limit with it
     let wanted = i.control.map_or(0, |c| c[0].max(c[1])).min(MAX_CONTROL);
     let max_control = i.max_control.unwrap_or_else(|| DEFAULT_MAX_CONTROL.max(wanted));
     if !(MIN_CONTROL..=MAX_CONTROL).contains(&max_control) {
-        return Err(params(format!("max_control must be {MIN_CONTROL} to {MAX_CONTROL}")));
+        return Err(CmdError::params(
+            msg::surface::MAX_CONTROL_OUT_OF_RANGE,
+            [MIN_CONTROL.to_string(), MAX_CONTROL.to_string()],
+        ));
     }
     let max_flatten = i.max_flatten_triangles.unwrap_or(data::DEFAULT_MAX_FLATTEN);
     if max_flatten > data::MAX_FLATTEN_LIMIT {
-        return Err(params(format!("max_flatten_triangles must be at most {}", data::MAX_FLATTEN_LIMIT)));
+        return Err(CmdError::params(
+            msg::surface::MAX_FLATTEN_TRIANGLES_TOO_LARGE,
+            [(data::MAX_FLATTEN_LIMIT).to_string()],
+        ));
     }
     Ok(Settings { tolerance, max_control, gap_tolerance, max_flatten })
 }
@@ -286,19 +289,22 @@ fn settings(i: &PatchIn) -> CmdResult<Settings> {
 /// The hard and the soft interior points of the request.
 fn interior_points(points: &[PointIn]) -> CmdResult<(Vec<[f64; 3]>, Vec<([f64; 3], f64)>)> {
     if points.len() > MAX_POINTS {
-        return Err(params(format!("at most {MAX_POINTS} interior points are accepted, not {}", points.len())));
+        return Err(CmdError::params(
+            msg::surface::TOO_MANY_INTERIOR_POINTS,
+            [MAX_POINTS.to_string(), points.len().to_string()],
+        ));
     }
     let (mut hard, mut soft) = (Vec::new(), Vec::new());
     for (k, p) in points.iter().enumerate() {
         if !p.at.iter().all(|c| c.is_finite()) {
-            return Err(params(format!("point {k} is not finite")));
+            return Err(CmdError::params(msg::surface::INTERIOR_POINT_NOT_FINITE, [k.to_string()]));
         }
         if p.hard.unwrap_or(false) {
             hard.push(p.at);
         } else {
             let w = p.weight.unwrap_or(1.0);
             if !(w.is_finite() && w > 0.0 && w <= 1e6) {
-                return Err(params(format!("point {k}: weight must be positive, at most 1e6")));
+                return Err(CmdError::params(msg::surface::INTERIOR_POINT_WEIGHT_INVALID, [k.to_string()]));
             }
             soft.push((p.at, w));
         }
@@ -355,12 +361,12 @@ fn side_outs(report: &surfacecraft_kernel::patch_fit::Report, order: &[usize]) -
 
 /// The error of a failed fit; when the data were not flattened (the region was too large or did not
 /// flatten) the note that says so is added, because the plane of the outline may be why it failed.
-fn fit_error(e: KernelError, warnings: &[String]) -> CmdError {
+fn fit_error(e: KernelError, plane_note: Option<&str>) -> CmdError {
     if matches!(e, KernelError::Cancelled) {
         return super::cancelled();
     }
-    match warnings.iter().find(|w| w.contains("the plane of the outline is used")) {
-        Some(note) => CmdError::Failed(format!("{e}; note: {note}")),
+    match plane_note {
+        Some(note) => CmdError::failed(msg::surface::FIT_FAILED_WITH_NOTE, [e.to_string(), note.to_string()]),
         None => e.into(),
     }
 }
@@ -382,6 +388,7 @@ fn patch_cmd(s: &mut Session, i: PatchIn) -> CmdResult<PatchOut> {
     let got =
         data::gather(scan.as_ref(), &outline, st.gap_tolerance, MAX_DATA, st.max_flatten, &mut warnings, &s.cancel)?;
     let order: Vec<usize> = outline.iter().map(|r| r.index).collect();
+    let plane_note = got.plane_note.clone();
     let parameters = if got.side_uv.is_some() { "flattened" } else { "plane" };
     let request = Request {
         sides: kernel_sides(outline, &got),
@@ -398,7 +405,7 @@ fn patch_cmd(s: &mut Session, i: PatchIn) -> CmdResult<PatchOut> {
         side_ids: order.clone(),
     };
     let Patch { sheet, report, .. } =
-        fit_patch_cancellable(&request, &s.cancel).map_err(|e| fit_error(e, &warnings))?;
+        fit_patch_cancellable(&request, &s.cancel).map_err(|e| fit_error(e, plane_note.as_deref()))?;
 
     let id = add_patch(s, i.name, scan.as_ref().and_then(|sc| sc.region), sheet, &report)?;
     Ok(patch_out(id, report, parameters, &order, warnings))

@@ -3,6 +3,7 @@
 use super::{ContinuityIn, FaceRefIn, SideIn};
 use crate::Session;
 use crate::cmd::{CmdError, CmdResult, ObjRef};
+use crate::messages as msg;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use surfacecraft_doc::{ObjectId, ObjectKind};
@@ -51,10 +52,6 @@ fn length(points: &[V3]) -> f64 {
     points.iter().zip(points.iter().skip(1)).map(|(a, b)| dist(*a, *b)).sum()
 }
 
-fn params(msg: impl Into<String>) -> CmdError {
-    CmdError::Params(msg.into())
-}
-
 /// The body or sheet an object reference names, with its record.
 fn body_of(s: &Session, r: &ObjRef) -> CmdResult<(ObjectId, Arc<Brep>)> {
     let (id, kind) = r.resolve_any(s)?;
@@ -63,7 +60,9 @@ fn body_of(s: &Session, r: &ObjRef) -> CmdResult<(ObjectId, Arc<Brep>)> {
         ObjectKind::Surface => s.doc.surface(id).map(|o| o.sheet.clone()),
         _ => None,
     };
-    found.map(|b| (id, b)).ok_or_else(|| params(format!("{id} is a {kind:?}, not a body or a surface")))
+    found
+        .map(|b| (id, b))
+        .ok_or_else(|| CmdError::params(msg::surface::NOT_A_BODY_OR_SURFACE, [id.to_string(), format!("{kind:?}")]))
 }
 
 /// Chord of the tessellation an edge is sampled from.
@@ -91,11 +90,9 @@ impl Edges {
             let lines: Vec<Vec<V3>> = topo.edges.iter().map(|e| e.iter().map(|p| [p.x, p.y, p.z]).collect()).collect();
             slot.insert(lines);
         }
-        self.0
-            .get(&id.0)
-            .and_then(|l| l.get(edge))
-            .cloned()
-            .ok_or_else(|| CmdError::Failed(format!("edge {edge} of {id} could not be sampled")))
+        self.0.get(&id.0).and_then(|l| l.get(edge)).cloned().ok_or_else(|| {
+            CmdError::failed(msg::surface::EDGE_OF_COULD_NOT_BE_SAMPLED, [edge.to_string(), id.to_string()])
+        })
     }
 }
 
@@ -109,11 +106,14 @@ fn reference_face(
     if let Some(f) = face {
         let (_, brep) = body_of(s, &f.body)?;
         return brep.faces.get(f.face).cloned().ok_or_else(|| {
-            params(format!("side {i}: the body has {} faces, there is no face {}", brep.faces.len(), f.face))
+            CmdError::params(
+                msg::surface::SIDE_FACE_MISSING,
+                [i.to_string(), brep.faces.len().to_string(), f.face.to_string()],
+            )
         });
     }
     let Some((brep, e)) = edge else {
-        return Err(params(format!("side {i}: give `face` (a polyline side has no face of its own)")));
+        return Err(CmdError::params(msg::surface::SIDE_NEEDS_FACE_POLYLINE, [i.to_string()]));
     };
     let mut used: Vec<u32> = brep.edges.get(*e).map(|ed| ed.uses.iter().map(|u| u.face).collect()).unwrap_or_default();
     used.sort_unstable();
@@ -123,17 +123,20 @@ fn reference_face(
             .faces
             .get(*only as usize)
             .cloned()
-            .ok_or_else(|| params(format!("side {i}: the edge names a face the body does not have"))),
-        _ => Err(params(format!("side {i}: give `face` (the edge has {} faces)", used.len()))),
+            .ok_or_else(|| CmdError::params(msg::surface::SIDE_EDGE_FACE_MISSING, [i.to_string()])),
+        _ => Err(CmdError::params(msg::surface::SIDE_NEEDS_FACE_SHARED_EDGE, [i.to_string(), used.len().to_string()])),
     }
 }
 
 fn polyline(i: usize, p: &[V3]) -> CmdResult<Vec<V3>> {
     if p.len() < 2 || p.len() > MAX_SIDE_POINTS {
-        return Err(params(format!("side {i} has {} points; 2 to {MAX_SIDE_POINTS} are accepted", p.len())));
+        return Err(CmdError::params(
+            msg::surface::SIDE_POINT_COUNT_INVALID,
+            [i.to_string(), p.len().to_string(), MAX_SIDE_POINTS.to_string()],
+        ));
     }
     if p.iter().flatten().any(|c| !c.is_finite()) {
-        return Err(params(format!("side {i} has a point that is not finite")));
+        return Err(CmdError::params(msg::surface::SIDE_POINT_NOT_FINITE, [i.to_string()]));
     }
     Ok(p.to_vec())
 }
@@ -141,7 +144,10 @@ fn polyline(i: usize, p: &[V3]) -> CmdResult<Vec<V3>> {
 /// Resolves every side of the request to points, a continuity and, for G1/G2, a reference face.
 pub(super) fn resolve(s: &Session, sides: &[SideIn]) -> CmdResult<Vec<Resolved>> {
     if sides.is_empty() || sides.len() > MAX_SIDES {
-        return Err(params(format!("an outline has 1 to {MAX_SIDES} sides, not {}", sides.len())));
+        return Err(CmdError::params(
+            msg::surface::OUTLINE_SIDE_COUNT_INVALID,
+            [MAX_SIDES.to_string(), sides.len().to_string()],
+        ));
     }
     let mut edges = Edges::default();
     let mut out = Vec::with_capacity(sides.len());
@@ -151,24 +157,28 @@ pub(super) fn resolve(s: &Session, sides: &[SideIn]) -> CmdResult<Vec<Resolved>>
             (Some(b), Some(e), None) => {
                 let (id, brep) = body_of(s, b)?;
                 if e >= brep.edges.len() {
-                    return Err(params(format!("side {i}: {id} has {} edges, there is no edge {e}", brep.edges.len())));
+                    return Err(CmdError::params(
+                        msg::surface::SIDE_EDGE_MISSING,
+                        [i.to_string(), id.to_string(), brep.edges.len().to_string(), e.to_string()],
+                    ));
                 }
                 let line = edges.polyline(id, &brep, e)?;
                 if line.len() < 2 {
-                    return Err(CmdError::Failed(format!("side {i}: edge {e} of {id} could not be sampled")));
+                    return Err(CmdError::failed(
+                        msg::surface::SIDE_EDGE_NOT_SAMPLED,
+                        [i.to_string(), e.to_string(), id.to_string()],
+                    ));
                 }
                 (line, Some((brep, e)))
             }
             (None, None, Some(p)) => (polyline(i, p)?, None),
             _ => {
-                return Err(params(format!(
-                    "side {i}: give `body` and `edge`, or `points` (not both, and not neither)"
-                )));
+                return Err(CmdError::params(msg::surface::SIDE_SOURCE_INVALID, [i.to_string()]));
             }
         };
         let len = length(&points);
         if !(len.is_finite() && len > 0.0) {
-            return Err(params(format!("side {i} has no length")));
+            return Err(CmdError::params(msg::surface::SIDE_WITHOUT_LENGTH, [i.to_string()]));
         }
         let reference = if continuity == Continuity::G0 {
             None
@@ -181,11 +191,18 @@ pub(super) fn resolve(s: &Session, sides: &[SideIn]) -> CmdResult<Vec<Resolved>>
 }
 
 fn open_loop(a: usize, b: usize, gap: f64, at: V3, limit: f64) -> CmdError {
-    CmdError::Failed(format!(
-        "the sides do not close: side {a} ends {gap:.4} mm from the nearest end of side {b}, at ({:.3}, {:.3}, {:.3}); \
-         gaps up to gap_tolerance = {limit} mm are closed",
-        at[0], at[1], at[2]
-    ))
+    CmdError::failed(
+        msg::surface::THE_SIDES_DO_NOT_CLOSE_SIDE,
+        [
+            a.to_string(),
+            format!("{gap:.4}"),
+            b.to_string(),
+            format!("{:.3}", at[0]),
+            format!("{:.3}", at[1]),
+            format!("{:.3}", at[2]),
+            limit.to_string(),
+        ],
+    )
 }
 
 fn midpoint(a: V3, b: V3) -> V3 {
@@ -199,7 +216,7 @@ fn midpoint(a: V3, b: V3) -> V3 {
 pub(super) fn chain(sides: Vec<Resolved>, gap_tol: f64) -> CmdResult<(Vec<Resolved>, Vec<String>)> {
     let mut rest = sides;
     if rest.is_empty() {
-        return Err(params("`sides` is empty"));
+        return Err(CmdError::params(msg::surface::SIDES_EMPTY, []));
     }
     let mut order = vec![rest.remove(0)];
     while !rest.is_empty() {

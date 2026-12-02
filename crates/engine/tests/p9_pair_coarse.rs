@@ -371,6 +371,6 @@ fn p9_pair_cancelled_before_it_starts_is_the_cancel_error() {
     let depth = s.history.undo_labels().len();
     s.cancel.cancel();
     let r = s.execute("align.pair_coarse", json!({"object": "moving", "target": "fixed", "apply": true}));
-    assert_eq!(r, Err(surfacecraft_engine::EngineError::Failed(surfacecraft_engine::cmd::CANCELLED.into())));
+    assert_eq!(r, Err(surfacecraft_engine::EngineError::Cancelled));
     assert_eq!(s.history.undo_labels().len(), depth);
 }

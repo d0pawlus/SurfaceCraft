@@ -52,7 +52,7 @@ pub enum PreviewStatus {
     /// Computed: how many objects it adds or changes.
     Ready(usize),
     /// The command failed on the copy.
-    Failed(String),
+    Failed(EngineError),
     /// The parameters are not valid JSON.
     BadJson,
 }
@@ -218,28 +218,20 @@ impl CtxData {
     }
 }
 
-/// A cheap identity of a display item's geometry (the preview copy tessellates bodies again, so
-/// pointers cannot tell what changed).
-fn signature(d: &DisplayItem) -> (u64, u64) {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    let mut mix = |x: u64| h = (h ^ x).wrapping_mul(0x0000_0100_0000_01b3);
-    mix(d.id.0);
-    mix(d.mesh.positions.len() as u64);
-    mix(d.mesh.triangles.len() as u64);
-    for p in &d.mesh.positions {
-        mix(p.x.to_bits());
-        mix(p.y.to_bits());
-        mix(p.z.to_bits());
-    }
-    (d.id.0, h)
+/// The identity of a display item's geometry: the preview copy shares the session's display
+/// cache, so geometry the command left unchanged keeps its key there.
+fn signature(d: &DisplayItem) -> (u64, usize) {
+    (d.id.0, d.key)
 }
 
 /// Computes the preview of `id` with `params` on a copy of the session.
 fn run_preview(app: &mut SurfaceCraftApp, panel: &mut CommandPanel, id: &'static str, params: Value) {
     panel.log_len = app.session.log.len();
+    // the session's display data first: the copy takes over its cache, so what the command leaves
+    // unchanged keeps its key (a cold cache would let both derive it apart, under two keys)
+    let base: HashSet<(u64, usize)> = app.session.display_items().iter().map(signature).collect();
     match app.session.preview(id, params) {
         Ok(mut copy) => {
-            let base: HashSet<(u64, u64)> = app.session.display_items().iter().map(signature).collect();
             panel.items = copy
                 .display_items()
                 .into_iter()
@@ -250,7 +242,7 @@ fn run_preview(app: &mut SurfaceCraftApp, panel: &mut CommandPanel, id: &'static
         }
         Err(e) => {
             panel.items.clear();
-            panel.status = PreviewStatus::Failed(e.to_string());
+            panel.status = PreviewStatus::Failed(e);
         }
     }
 }
@@ -420,24 +412,8 @@ fn messages(app: &SurfaceCraftApp, panel: &CommandPanel, ui: &mut egui::Ui, id: 
         }
     }
     if let Some(last) = app.session.log.last().filter(|e| e.command == id && !e.ok) {
-        let text = crate::i18n::engine_message(&failure_text(&last.outcome));
+        let text = crate::i18n::failure_message(&last.outcome);
         ui.colored_label(app.tokens.color(Token::StatusError), tf("form.failed", &[("error", &text)]));
-    }
-}
-
-/// The words of a failure kept in the command log. The log keeps the error as the engine
-/// serialises it (`{"kind": "invalid_params", "message": "…"}`); this is the sentence the same
-/// error prints as.
-#[must_use]
-pub fn failure_text(outcome: &Value) -> String {
-    let message = outcome.get("message").and_then(Value::as_str);
-    match (outcome.get("kind").and_then(Value::as_str), message) {
-        (Some("invalid_params"), Some(m)) => EngineError::InvalidParams(m.to_string()).to_string(),
-        (Some("unavailable"), Some(m)) => EngineError::Unavailable(m.to_string()).to_string(),
-        (Some("unknown_command"), Some(m)) => EngineError::UnknownCommand(m.to_string()).to_string(),
-        (Some("internal"), Some(m)) => EngineError::Internal(m.to_string()).to_string(),
-        (_, Some(m)) => m.to_string(),
-        _ => outcome.as_str().map_or_else(|| outcome.to_string(), str::to_string),
     }
 }
 
@@ -587,7 +563,7 @@ fn preview_status(app: &SurfaceCraftApp, panel: &CommandPanel, ui: &mut egui::Ui
             ui.weak(tf("form.preview_ready", &[("n", &n.to_string())]));
         }
         PreviewStatus::Failed(e) => {
-            let e = crate::i18n::engine_message(e);
+            let e = crate::i18n::error_text(e);
             ui.colored_label(err, tf("form.preview_failed", &[("error", &e)]));
         }
         PreviewStatus::BadJson => {

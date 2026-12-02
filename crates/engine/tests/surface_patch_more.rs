@@ -230,7 +230,7 @@ fn a_call_over_the_cost_bound_is_refused_and_leaves_the_document() {
 fn a_cancelled_patch_returns_the_cancellation_and_adds_nothing() {
     use std::sync::Arc;
     use std::time::{Duration, Instant};
-    use surfacecraft_engine::{EngineError, Job, JobPoll, cmd};
+    use surfacecraft_engine::{EngineError, Job, JobPoll};
     let mut s = Session::new();
     let (body, hole) = wavy_sheet_with_hole(&mut s);
     let before = s.doc.surfaces.len();
@@ -247,7 +247,7 @@ fn a_cancelled_patch_returns_the_cancellation_and_adds_nothing() {
             }
         }
     };
-    assert_eq!(done.result, Err(EngineError::Failed(cmd::CANCELLED.into())));
+    assert_eq!(done.result, Err(EngineError::Cancelled));
     assert_eq!(done.session.doc.surfaces.len(), before);
 }
 

@@ -1,6 +1,7 @@
 //! The session: a document, its history and command execution.
 use crate::EngineError;
-use crate::cmd::{self, CmdError, CmdResult, CommandSpec};
+use crate::cmd::{self, Class, CmdError, CmdResult, CommandSpec};
+use crate::messages::session as msg;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -95,10 +96,23 @@ const LOG_CAP: usize = 1000;
 /// Nothing else is run by `query`.
 const QUERY_COMMANDS: &[&str] = &["deviation.at"];
 
+/// The kernel's upstream fixes, off unless `SURFACECRAFT_UPSTREAM_FIXES=1` (a measurement switch of
+/// the solidcore pin migration; which fixes the application runs with is an owner decision). Read
+/// once per process.
+fn upstream_fixes_from_env() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        if let Err(e) = surfacecraft_kernel::fixes::apply_from_env() {
+            eprintln!("{}: {e}", surfacecraft_kernel::fixes::ENV);
+        }
+    });
+}
+
 impl Session {
     /// A new, empty session; file access allowed except on wasm.
     #[must_use]
     pub fn new() -> Self {
+        upstream_fixes_from_env();
         Self { allow_files: !cfg!(target_arch = "wasm32"), ..Self::default() }
     }
 
@@ -181,7 +195,7 @@ impl Session {
     /// picked file it names is released.
     pub fn note_cancelled(&mut self, id: &str, params: Value) {
         self.picked.release_named_in(&params);
-        let outcome = serde_json::to_value(EngineError::Failed(cmd::CANCELLED.into())).unwrap_or(Value::Null);
+        let outcome = serde_json::to_value(EngineError::Cancelled).unwrap_or(Value::Null);
         self.push_log(LogEntry { command: id.to_string(), params, ok: false, outcome });
     }
 
@@ -191,13 +205,13 @@ impl Session {
     /// per-frame reads and is not reachable from the MCP, the CLI or scripts.
     pub fn query(&self, id: &str, params: Value) -> Result<Value, EngineError> {
         if !QUERY_COMMANDS.contains(&id) {
-            return Err(EngineError::Unavailable(format!("{id} is not a query")));
+            return Err(EngineError::unavailable(&msg::NOT_A_QUERY, [id.to_string()]));
         }
         let spec = cmd::find(id).ok_or_else(|| EngineError::UnknownCommand(id.to_string()))?;
         let read = spec
             .read
             .filter(|_| !spec.undoable && !cmd::is_heavy(id))
-            .ok_or_else(|| EngineError::Unavailable(format!("{id} has no read-only form")))?;
+            .ok_or_else(|| EngineError::unavailable(&msg::NO_READ_ONLY_FORM, [id.to_string()]))?;
         run_read_guarded(spec, read, self, params)
     }
 
@@ -247,12 +261,15 @@ impl Session {
     pub fn preview(&self, id: &str, params: Value) -> Result<Session, EngineError> {
         let spec = cmd::find(id).ok_or_else(|| EngineError::UnknownCommand(id.to_string()))?;
         if !spec.undoable {
-            return Err(EngineError::Unavailable(format!("{id} does not change the document")));
+            return Err(EngineError::unavailable(&msg::DOES_NOT_CHANGE_THE_DOCUMENT, [id.to_string()]));
         }
         if cmd::is_heavy(id) {
-            return Err(EngineError::Unavailable(format!("{id} is too heavy to preview")));
+            return Err(EngineError::unavailable(&msg::TOO_HEAVY_TO_PREVIEW, [id.to_string()]));
         }
-        let mut copy = Session { doc: self.doc.clone(), allow_files: false, ..Session::default() };
+        // the copy starts from this session's display cache: what the command leaves unchanged is
+        // not tessellated (or reduced to a level of detail) again for the preview
+        let mut copy =
+            Session { doc: self.doc.clone(), allow_files: false, tess: self.tess.clone(), ..Session::default() };
         copy.execute(id, params)?;
         Ok(copy)
     }
@@ -262,13 +279,13 @@ impl Session {
         let list = script
             .get("commands")
             .and_then(Value::as_array)
-            .ok_or_else(|| EngineError::InvalidParams("a script is {\"commands\": [...]}".into()))?;
+            .ok_or_else(|| EngineError::invalid_params(&msg::SCRIPT_SHAPE, []))?;
         let mut steps = Vec::with_capacity(list.len());
         for (i, entry) in list.iter().enumerate() {
             let id = entry
                 .get("command")
                 .and_then(Value::as_str)
-                .ok_or_else(|| EngineError::InvalidParams(format!("step {i}: missing \"command\"")))?;
+                .ok_or_else(|| EngineError::invalid_params(&msg::SCRIPT_STEP_WITHOUT_COMMAND, [i.to_string()]))?;
             let params = entry.get("params").cloned().unwrap_or(Value::Null);
             match self.execute(id, params) {
                 Ok(v) => steps.push(ScriptStep { command: id.into(), ok: true, result: Some(v), error: None }),
@@ -289,9 +306,13 @@ impl Session {
 
 fn map_err(e: CmdError) -> EngineError {
     match e {
-        CmdError::Params(m) => EngineError::InvalidParams(m),
-        CmdError::Failed(m) => EngineError::Failed(m),
-        CmdError::Unavailable(m) => EngineError::Unavailable(m),
+        CmdError::Params(m) => EngineError::InvalidParams(m.into()),
+        CmdError::Failed(m) => EngineError::Failed(m.into()),
+        CmdError::Unavailable(m) => EngineError::Unavailable(m.into()),
+        CmdError::Coded(Class::Params, d) => EngineError::InvalidParams(d),
+        CmdError::Coded(Class::Failed, d) => EngineError::Failed(d),
+        CmdError::Coded(Class::Unavailable, d) => EngineError::Unavailable(d),
+        CmdError::Cancelled => EngineError::Cancelled,
     }
 }
 

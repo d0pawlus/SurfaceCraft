@@ -2,6 +2,7 @@
 use super::{AlignOut, out};
 use crate::Session;
 use crate::cmd::{CmdError, CmdResult, ObjRef};
+use crate::messages as msg;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -192,16 +193,16 @@ fn weak_note(r: &GlobalResult) -> String {
 
 fn resolve_all(s: &Session, i: &GlobalIn) -> CmdResult<(Vec<ObjectId>, usize, Vec<usize>)> {
     if i.objects.len() > MAX_SCANS {
-        return Err(CmdError::Params(format!(
-            "{} scans given; at most {MAX_SCANS} are taken at once",
-            i.objects.len()
-        )));
+        return Err(CmdError::params(
+            msg::align::SCANS_GIVEN_AT_MOST_ARE_TAKEN,
+            [i.objects.len().to_string(), MAX_SCANS.to_string()],
+        ));
     }
     let mut ids = Vec::with_capacity(i.objects.len());
     for o in &i.objects {
         let id = o.resolve(s, ObjectKind::Mesh)?;
         if ids.contains(&id) {
-            return Err(CmdError::Params(format!("mesh {id} is listed twice")));
+            return Err(CmdError::params(msg::align::MESH_IS_LISTED_TWICE, [id.to_string()]));
         }
         ids.push(id);
     }
@@ -211,7 +212,7 @@ fn resolve_all(s: &Session, i: &GlobalIn) -> CmdResult<(Vec<ObjectId>, usize, Ve
             let id = f.resolve(s, ObjectKind::Mesh)?;
             ids.iter()
                 .position(|x| *x == id)
-                .ok_or_else(|| CmdError::Params(format!("the fixed mesh {id} is not in `objects`")))?
+                .ok_or_else(|| CmdError::params(msg::align::FIXED_MESH_NOT_IN_OBJECTS, [id.to_string()]))?
         }
     };
     let mut accepted = Vec::new();
@@ -220,12 +221,12 @@ fn resolve_all(s: &Session, i: &GlobalIn) -> CmdResult<(Vec<ObjectId>, usize, Ve
         let k = ids
             .iter()
             .position(|x| *x == id)
-            .ok_or_else(|| CmdError::Params(format!("`accept_weak` names mesh {id}, which is not in `objects`")))?;
+            .ok_or_else(|| CmdError::params(msg::align::ACCEPT_WEAK_MESH_NOT_IN_OBJECTS, [id.to_string()]))?;
         if k == fixed {
-            return Err(CmdError::Params(format!("`accept_weak` names mesh {id}, the fixed scan, which never moves")));
+            return Err(CmdError::params(msg::align::ACCEPT_WEAK_NAMES_MESH_THE_FIXED, [id.to_string()]));
         }
         if accepted.contains(&k) {
-            return Err(CmdError::Params(format!("`accept_weak` names mesh {id} twice")));
+            return Err(CmdError::params(msg::align::ACCEPT_WEAK_NAMES_MESH_TWICE, [id.to_string()]));
         }
         accepted.push(k);
     }
@@ -279,7 +280,7 @@ fn move_placed(
     accepted: &[usize],
 ) -> CmdResult<(Applied, Vec<AcceptedScan>)> {
     if r.scans.iter().any(|x| !finite(&x.pose.to_rows())) {
-        return Err(CmdError::Params("the relaxation gave a pose that is not finite; nothing was moved".into()));
+        return Err(CmdError::params(msg::align::RELAXATION_POSE_NOT_FINITE, []));
     }
     let (moving, report) = plan(r, accepted);
     let mut done = Applied { moved: Vec::new(), left: Vec::new() };
@@ -288,7 +289,7 @@ fn move_placed(
             done.left.push(k);
             continue;
         }
-        let m = s.doc.mesh_mut(*id).ok_or_else(|| CmdError::Params(format!("no mesh {id}")))?;
+        let m = s.doc.mesh_mut(*id).ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [id.to_string()]))?;
         m.transform_rigid(&scan.pose);
         done.moved.push(k);
     }
@@ -316,7 +317,12 @@ pub(super) fn global(s: &mut Session, i: GlobalIn) -> CmdResult<GlobalOut> {
     let (ids, fixed, accepted) = resolve_all(s, &i)?;
     let meshes: Vec<Arc<Mesh>> = ids
         .iter()
-        .map(|id| s.doc.mesh(*id).map(|m| m.mesh.clone()).ok_or_else(|| CmdError::Params(format!("no mesh {id}"))))
+        .map(|id| {
+            s.doc
+                .mesh(*id)
+                .map(|m| m.mesh.clone())
+                .ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [id.to_string()]))
+        })
         .collect::<CmdResult<_>>()?;
     let refs: Vec<&Mesh> = meshes.iter().map(|m| m.as_ref()).collect();
     let max_pairs = i.max_pairs.unwrap_or(GlobalOptions::default().max_pairs);
