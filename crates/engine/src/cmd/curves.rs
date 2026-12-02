@@ -1,6 +1,7 @@
 //! `surface.from_curves`: a patch network bounded by the sharp-edge (feature) curves of the scan
 //! (design doc §6.3 second freeform strategy, milestone P4) for housings with clear edges.
 use super::{CmdError, CmdResult, CommandSpec, ObjRef};
+use crate::messages as msg;
 use crate::{Session, command};
 use ngon_patch::{NgonFit, Target, fit_regions};
 use schemars::JsonSchema;
@@ -200,11 +201,12 @@ fn source_mesh(s: &Session, i: &FromCurvesIn) -> CmdResult<(ObjectId, Option<Obj
     match (&i.region, &i.mesh) {
         (Some(r), None) => {
             let rid = r.resolve(s, ObjectKind::Region)?;
-            let mesh = s.doc.region(rid).map(|r| r.mesh).ok_or_else(|| CmdError::Params("no region".into()))?;
+            let mesh =
+                s.doc.region(rid).map(|r| r.mesh).ok_or_else(|| CmdError::params(msg::common::NO_REGION_GIVEN, []))?;
             Ok((mesh, Some(rid)))
         }
         (None, Some(m)) => Ok((m.resolve(s, ObjectKind::Mesh)?, None)),
-        _ => Err(CmdError::Params("give `region` or `mesh`".into())),
+        _ => Err(CmdError::params(msg::common::GIVE_REGION_OR_MESH, [])),
     }
 }
 
@@ -246,20 +248,28 @@ fn prepare(s: &Session, i: &FromCurvesIn) -> CmdResult<Prepared> {
     let (mesh, region) = source_mesh(s, i)?;
     let tol = i.tolerance.unwrap_or(0.2);
     if !(tol.is_finite() && tol > 0.0) {
-        return Err(CmdError::Params("tolerance must be positive".into()));
+        return Err(CmdError::params(msg::common::TOLERANCE_MUST_BE_POSITIVE, []));
     }
     let opts = FeatureOptions {
         angle_deg: i.angle.unwrap_or(35.0),
         min_triangles: i.min_triangles.unwrap_or(30).max(4),
         degree: i.degree.unwrap_or(5),
     };
-    let m = s.doc.mesh(mesh).map(|m| m.mesh.clone()).ok_or_else(|| CmdError::Params(format!("no mesh {mesh}")))?;
+    let m = s
+        .doc
+        .mesh(mesh)
+        .map(|m| m.mesh.clone())
+        .ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [mesh.to_string()]))?;
     let tris: Vec<u32> = match region {
-        Some(r) => s.doc.region(r).map(|r| r.triangles.to_vec()).ok_or_else(|| CmdError::Params("no region".into()))?,
+        Some(r) => s
+            .doc
+            .region(r)
+            .map(|r| r.triangles.to_vec())
+            .ok_or_else(|| CmdError::params(msg::common::NO_REGION_GIVEN, []))?,
         None => (0..m.triangle_count() as u32).collect(),
     };
     if tris.len() < 20 {
-        return Err(CmdError::Params("too few triangles (need 20)".into()));
+        return Err(CmdError::params(msg::curves::TOO_FEW_TRIANGLES, []));
     }
     let mode = match i.ngon {
         NgonIn::Split => NgonMode::Split,
@@ -267,11 +277,10 @@ fn prepare(s: &Session, i: &FromCurvesIn) -> CmdResult<Prepared> {
     };
     let net = feature_network_with(&m, &tris, &opts, mode).map_err(CmdError::Params)?;
     if net.nets.is_empty() && net.ngons.is_empty() {
-        return Err(CmdError::Failed(format!(
-            "no smooth region with at least three corners found ({} regions; {}): lower `angle` or raise `min_triangles`",
-            net.regions,
-            net.skipped.first().map_or("none skipped", String::as_str)
-        )));
+        return Err(CmdError::failed(
+            msg::curves::NO_SMOOTH_REGION_WITH_AT_LEAST,
+            [net.regions.to_string(), net.skipped.first().map_or("none skipped", String::as_str).to_string()],
+        ));
     }
     Ok(Prepared { mesh: m, region, opts, tol, net })
 }
@@ -295,7 +304,7 @@ fn from_curves(s: &mut Session, i: FromCurvesIn) -> CmdResult<FromCurvesOut> {
         fit_regions(s, &net.ngons, &Target { name: &name, region, tolerance: tol })?;
     let Some(surface) = bezier.as_ref().map(|b| b.surface).or_else(|| trimmed.first().map(|p| p.surface)) else {
         let reasons: Vec<&str> = net.skipped.iter().chain(ngon_skipped.iter()).map(String::as_str).collect();
-        return Err(CmdError::Failed(format!("no region could be turned into a patch: {}", reasons.join("; "))));
+        return Err(CmdError::failed(msg::curves::NO_REGION_COULD_BE_TURNED_INTO, [reasons.join("; ").to_string()]));
     };
     let (sq, max, count) = match &bezier {
         Some(b) => (b.sq + ngon_sq, b.max.max(ngon_max), b.count + ngon_count),

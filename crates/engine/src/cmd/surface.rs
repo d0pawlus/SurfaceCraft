@@ -1,5 +1,6 @@
 //! `surface.*`: freeform NURBS surfaces fitted to regions (design doc §6.3, milestone M3).
 use super::{CmdError, CmdResult, CommandSpec, ObjRef};
+use crate::messages as msg;
 use crate::{Session, command};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -39,7 +40,7 @@ pub struct SurfOut {
 
 fn info(s: &mut Session, i: SurfIn) -> CmdResult<SurfOut> {
     let id = i.object.resolve(s, ObjectKind::Surface)?;
-    let o = s.doc.surface(id).ok_or_else(|| CmdError::Params(format!("no surface {id}")))?;
+    let o = s.doc.surface(id).ok_or_else(|| CmdError::params(msg::common::NO_SURFACE, [id.to_string()]))?;
     Ok(SurfOut {
         id,
         control: o.control,
@@ -82,13 +83,15 @@ fn thicken(s: &mut Session, i: ThickenIn) -> CmdResult<ThickenOut> {
     let (id, kind) = i.object.resolve_any(s)?;
     let sheet = match kind {
         ObjectKind::Surface => {
-            let o = s.doc.surface(id).ok_or_else(|| CmdError::Params(format!("no surface {id}")))?;
+            let o = s.doc.surface(id).ok_or_else(|| CmdError::params(msg::common::NO_SURFACE, [id.to_string()]))?;
             o.parent.clone().unwrap_or_else(|| o.sheet.clone())
         }
-        ObjectKind::Body => {
-            s.doc.body(id).map(|b| b.brep.clone()).ok_or_else(|| CmdError::Params(format!("no body {id}")))?
-        }
-        _ => return Err(CmdError::Params(format!("{id} is not a surface or sheet body"))),
+        ObjectKind::Body => s
+            .doc
+            .body(id)
+            .map(|b| b.brep.clone())
+            .ok_or_else(|| CmdError::params(msg::common::NO_BODY, [id.to_string()]))?,
+        _ => return Err(CmdError::params(msg::surface::IS_NOT_A_SURFACE_OR_SHEET, [id.to_string()])),
     };
     let solid = surfacecraft_kernel::solid::thicken(&sheet, i.thickness, i.symmetric)?;
     let faces = solid.faces.len();

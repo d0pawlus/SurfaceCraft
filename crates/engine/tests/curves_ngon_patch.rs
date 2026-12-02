@@ -235,7 +235,7 @@ fn from_curves_default_keeps_the_old_closed_network() {
 fn a_cancelled_from_curves_with_patches_adds_nothing() {
     use std::sync::Arc;
     use std::time::{Duration, Instant};
-    use surfacecraft_engine::{EngineError, Job, JobPoll, cmd};
+    use surfacecraft_engine::{EngineError, Job, JobPoll};
     let s = scan_session();
     let before = s.doc.surfaces.len();
     let params = json!({"mesh": "scan", "angle": ANGLE, "ngon": "patch"});
@@ -252,7 +252,7 @@ fn a_cancelled_from_curves_with_patches_adds_nothing() {
             }
         }
     };
-    assert_eq!(done.result, Err(EngineError::Failed(cmd::CANCELLED.into())));
+    assert_eq!(done.result, Err(EngineError::Cancelled));
     assert_eq!(done.session.doc.surfaces.len(), before, "a cancelled command is rolled back");
 }
 

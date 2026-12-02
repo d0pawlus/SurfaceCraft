@@ -5,6 +5,7 @@
 //! A triangle is inside a volume when its centroid is (the boundary is inclusive). A sample is a
 //! mesh vertex of the region; it is excluded when every region triangle that uses it is excluded.
 use super::{CmdError, CmdResult};
+use crate::messages as msg;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -74,17 +75,20 @@ fn finite3(v: &[f64; 3]) -> bool {
 
 fn check_volumes(spheres: &[SphereIn], boxes: &[BoxIn]) -> CmdResult<()> {
     if spheres.len() > MAX_VOLUMES || boxes.len() > MAX_VOLUMES {
-        return Err(CmdError::Params(format!("at most {MAX_VOLUMES} spheres and {MAX_VOLUMES} boxes")));
+        return Err(CmdError::params(
+            msg::surface::AT_MOST_SPHERES_AND_BOXES,
+            [MAX_VOLUMES.to_string(), MAX_VOLUMES.to_string()],
+        ));
     }
     for s in spheres {
         if !(finite3(&s.center) && s.radius.is_finite() && s.radius >= 0.0) {
-            return Err(CmdError::Params("exclude_spheres: centre must be finite and radius zero or more".into()));
+            return Err(CmdError::params(msg::surface::EXCLUDE_SPHERES_CENTRE_MUST_BE_FINITE, []));
         }
     }
     for b in boxes {
         let ordered = b.min.iter().zip(&b.max).all(|(lo, hi)| lo <= hi);
         if !(finite3(&b.min) && finite3(&b.max) && ordered) {
-            return Err(CmdError::Params("exclude_boxes: corners must be finite and `min` not above `max`".into()));
+            return Err(CmdError::params(msg::surface::EXCLUDE_BOXES_CORNERS_MUST_BE_FINITE, []));
         }
     }
     Ok(())
@@ -92,10 +96,10 @@ fn check_volumes(spheres: &[SphereIn], boxes: &[BoxIn]) -> CmdResult<()> {
 
 fn check_indices(mesh: &Mesh, indices: &[u32]) -> CmdResult<()> {
     if indices.len() > MAX_INDICES {
-        return Err(CmdError::Params(format!("exclude_triangles: at most {MAX_INDICES} indices")));
+        return Err(CmdError::params(msg::surface::EXCLUDE_TRIANGLES_AT_MOST_INDICES, [MAX_INDICES.to_string()]));
     }
     match indices.iter().find(|&&t| t as usize >= mesh.triangle_count()) {
-        Some(t) => Err(CmdError::Params(format!("exclude_triangles: triangle {t} out of range"))),
+        Some(t) => Err(CmdError::params(msg::surface::EXCLUDE_TRIANGLES_TRIANGLE_OUT_OF_RANGE, [t.to_string()])),
         None => Ok(()),
     }
 }
