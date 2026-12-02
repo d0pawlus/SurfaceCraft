@@ -54,13 +54,35 @@ pub struct IcpReport {
     pub samples: usize,
 }
 
+/// A pair counts only when the normals of the sample and of the surface it meets agree within
+/// 60 degrees (cosine 0.5): a sample on one face of a thin wall is not pulled onto the face behind
+/// it, which faces the other way.
+const NORMAL_AGREEMENT: f64 = 0.5;
+
+/// Every `stride`-th vertex, the stride that keeps at most `max` of them.
+fn stride_of(source: &Mesh, max: usize) -> usize {
+    source.vertex_count().div_ceil(max.max(1)).max(1)
+}
+
 fn samples(source: &Mesh, max: usize) -> Vec<Point3> {
-    let n = source.vertex_count();
-    if n == 0 {
-        return Vec::new();
-    }
-    let stride = n.div_ceil(max.max(1)).max(1);
-    source.positions.iter().step_by(stride).copied().collect()
+    source.positions.iter().step_by(stride_of(source, max)).copied().collect()
+}
+
+/// The unit vertex normals of the samples (a zero vector where a vertex has none).
+fn sample_normals(source: &Mesh, max: usize) -> Vec<Vec3> {
+    source
+        .vertex_normals()
+        .iter()
+        .step_by(stride_of(source, max))
+        .map(|n| n.try_normalize(1e-300).unwrap_or_else(Vec3::zeros))
+        .collect()
+}
+
+/// Which way the source faces the target: +1 when most kept pairs have agreeing normals, -1 when
+/// most oppose (a source wound the other way), so the test of [`NORMAL_AGREEMENT`] reads either.
+fn facing(dots: impl Iterator<Item = f64>) -> f64 {
+    let (agree, oppose) = dots.fold((0usize, 0usize), |(a, o), d| if d >= 0.0 { (a + 1, o) } else { (a, o + 1) });
+    if oppose > agree { -1.0 } else { 1.0 }
 }
 
 /// Exact rotation for the small rotation vector `w`.
@@ -83,7 +105,7 @@ pub fn icp_cancellable(
     opts: &IcpOptions,
     cancel: &Cancel,
 ) -> Result<IcpReport, AlignError> {
-    icp_impl(source, target, init, opts, cancel, &|h| target.triangle_normal(h.triangle), false)
+    icp_impl(source, target, init, opts, cancel, &|h| target.triangle_normal(h.triangle), false, true)
 }
 
 /// [`icp_cancellable`] with the surface normal at each correspondence given by `normal` instead of
@@ -100,7 +122,7 @@ pub fn icp_with_normals(
     cancel: &Cancel,
     normal: &(dyn Fn(&SurfaceHit) -> Option<Vec3> + Sync),
 ) -> Result<IcpReport, AlignError> {
-    icp_impl(source, target, init, opts, cancel, normal, true)
+    icp_impl(source, target, init, opts, cancel, normal, true, false)
 }
 
 fn icp_impl(
@@ -111,8 +133,11 @@ fn icp_impl(
     cancel: &Cancel,
     normal: &(dyn Fn(&SurfaceHit) -> Option<Vec3> + Sync),
     limit_step: bool,
+    match_normals: bool,
 ) -> Result<IcpReport, AlignError> {
     let pts = samples(source, opts.max_samples);
+    let normals = if match_normals { sample_normals(source, opts.max_samples) } else { Vec::new() };
+    let mut side: Option<f64> = None;
     if pts.len() < 6 {
         return Err(AlignError::NotEnough(format!("{} source points; at least 6 are needed", pts.len())));
     }
@@ -149,9 +174,18 @@ fn icp_impl(
         pairs = 0;
         // centre the rotation at the sample centroid for conditioning
         let c: Vec3 = moved.iter().map(|p| p.coords).sum::<Vec3>() / moved.len() as f64;
-        for (p, h) in moved.iter().zip(&hits) {
+        // the dot of each sample's moved normal with the surface normal it meets (`None`: no test)
+        let dot = |k: usize, n: &Vec3| normals.get(k).filter(|m| m.norm() > 0.5).map(|m| t.apply_vec(m).dot(n));
+        let side = *side.get_or_insert_with(|| {
+            facing(
+                hits.iter()
+                    .enumerate()
+                    .filter_map(|(k, h)| h.as_ref().filter(|h| h.2 <= cut).and_then(|h| dot(k, &h.1))),
+            )
+        });
+        for (k, (p, h)) in moved.iter().zip(&hits).enumerate() {
             let Some((q, n, d)) = h else { continue };
-            if *d > cut {
+            if *d > cut || dot(k, n).is_some_and(|x| side * x < NORMAL_AGREEMENT) {
                 continue;
             }
             let pc = p.coords - c;
@@ -295,6 +329,39 @@ mod tests {
         let source = target.transformed(&Transform::translation(Vec3::new(0.0, 0.0, 0.5)));
         let rep = icp(&source, &Bvh::build(&target), &Transform::identity(), &IcpOptions::default()).unwrap();
         assert!(rep.transform.translation.z.abs() > 0.49 - 1e-6 && rep.rms < 1e-6);
+    }
+
+    /// A thin plate (1 mm) and a copy of it moved by a small motion that brings samples of one
+    /// face closer to the other face: pairs across the plate pull the copy into the wall.
+    fn thin_plate_case() -> (Mesh, Transform) {
+        let target = synth::cuboid(Point3::new(-30.0, -20.0, -0.5), Vec3::new(60.0, 40.0, 1.0), 24);
+        let truth = Transform::rotation_axis_angle(&Vec3::new(1.0, 0.4, 0.2).normalize(), 2.0_f64.to_radians())
+            .then_after(&Transform::translation(Vec3::new(0.4, -0.3, 0.7)));
+        (target, truth)
+    }
+
+    #[test]
+    fn a_thin_plate_comes_back_when_its_faces_are_not_paired_across_the_wall() {
+        let (target, truth) = thin_plate_case();
+        let source = target.transformed(&truth.inverse());
+        let rep = icp(&source, &Bvh::build(&target), &Transform::identity(), &IcpOptions::default()).unwrap();
+        let err = rep.transform.max_displacement(&truth, &source.positions);
+        assert!(rep.converged, "{rep:?}");
+        assert!(err <= 1e-6, "max displacement from the true motion: {err} mm");
+    }
+
+    #[test]
+    fn a_source_wound_the_other_way_still_aligns() {
+        let (target, truth) = thin_plate_case();
+        let moved = target.transformed(&truth.inverse());
+        let source = Mesh {
+            positions: moved.positions.clone(),
+            triangles: moved.triangles.iter().map(|t| [t[0], t[2], t[1]]).collect(),
+        };
+        let rep = icp(&source, &Bvh::build(&target), &Transform::identity(), &IcpOptions::default()).unwrap();
+        let err = rep.transform.max_displacement(&truth, &source.positions);
+        assert!(rep.converged, "{rep:?}");
+        assert!(err <= 1e-6, "max displacement from the true motion: {err} mm");
     }
 
     #[test]
