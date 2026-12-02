@@ -5,6 +5,7 @@
 use super::{TreeOut, tree_of};
 use crate::Session;
 use crate::cmd::{CmdError, CmdResult, ObjRef};
+use crate::messages as msg;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use surfacecraft_doc::{FeatureObject, ObjectId};
@@ -40,13 +41,13 @@ fn target_index(all: &[FeatureObject], to: &RollbackTo) -> CmdResult<usize> {
     match to {
         RollbackTo::End => Ok(all.len()),
         RollbackTo::Index(i) if *i <= all.len() => Ok(*i),
-        RollbackTo::Index(i) => Err(CmdError::Params(format!("there is no feature at position {i}"))),
+        RollbackTo::Index(i) => Err(CmdError::params(msg::feature::THERE_IS_NO_FEATURE_AT_POSITION, [i.to_string()])),
         RollbackTo::Feature(r) => {
             let found = match r {
                 ObjRef::Id(n) => all.iter().position(|f| f.id == ObjectId(*n)),
                 ObjRef::Name(n) => all.iter().position(|f| f.name == *n),
             };
-            found.ok_or_else(|| CmdError::Params("no such feature in the history".into()))
+            found.ok_or_else(|| CmdError::params(msg::feature::NO_SUCH_FEATURE_IN_THE_HISTORY, []))
         }
     }
 }
@@ -76,7 +77,8 @@ fn park_bodies(s: &mut Session, orphans: &[ObjectId]) {
 pub(super) fn rollback(s: &mut Session, i: RollbackIn) -> CmdResult<TreeOut> {
     let all = all_features(s);
     let at = target_index(&all, &i.to)?;
-    let (active, parked) = split(&all, at).ok_or_else(|| CmdError::Params("the marker is past the end".into()))?;
+    let (active, parked) =
+        split(&all, at).ok_or_else(|| CmdError::params(msg::feature::THE_MARKER_IS_PAST_THE_END, []))?;
     let orphans = orphan_bodies(&active, &parked);
     s.doc.features = active;
     s.doc.rolled_back = parked;

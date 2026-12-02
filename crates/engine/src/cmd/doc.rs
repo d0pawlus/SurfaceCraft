@@ -1,5 +1,6 @@
 //! `doc.*` and `edit.*`: the document as a whole, objects, undo/redo.
 use super::{CmdError, CmdResult, CommandSpec, NoParams, ObjRef, read_file, write_file};
+use crate::messages as msg;
 use crate::{Session, command};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -62,7 +63,7 @@ pub struct OpenOut {
 
 fn open(s: &mut Session, i: PathIn) -> CmdResult<OpenOut> {
     let bytes = read_file(s, &i.path)?;
-    let text = String::from_utf8(bytes).map_err(|_| CmdError::Failed("project file is not UTF-8".into()))?;
+    let text = String::from_utf8(bytes).map_err(|_| CmdError::failed(msg::doc::PROJECT_FILE_NOT_UTF8, []))?;
     s.doc = format::from_json(&text).map_err(CmdError::Failed)?;
     s.history.clear();
     s.maps.clear();
@@ -138,14 +139,14 @@ pub struct StepOut {
 
 fn undo(s: &mut Session, _: NoParams) -> CmdResult<StepOut> {
     let cur = s.doc.clone();
-    let (label, prev) = s.history.undo(cur).ok_or_else(|| CmdError::Unavailable("nothing to undo".into()))?;
+    let (label, prev) = s.history.undo(cur).ok_or_else(|| CmdError::unavailable(msg::doc::NOTHING_TO_UNDO, []))?;
     s.doc = prev;
     Ok(StepOut { command: label })
 }
 
 fn redo(s: &mut Session, _: NoParams) -> CmdResult<StepOut> {
     let cur = s.doc.clone();
-    let (label, next) = s.history.redo(cur).ok_or_else(|| CmdError::Unavailable("nothing to redo".into()))?;
+    let (label, next) = s.history.redo(cur).ok_or_else(|| CmdError::unavailable(msg::doc::NOTHING_TO_REDO, []))?;
     s.doc = next;
     Ok(StepOut { command: label })
 }

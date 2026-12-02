@@ -7,18 +7,21 @@ name: release
 #
 # Two kinds of release:
 # - official: only by hand — the owner pushes a tag `v*` or starts the workflow with an existing tag;
-# - nightly: once a day at 04:00 Warsaw time, from the head of main, published as the pre-release
-#   `nightly` (replaced every night). Skipped when main has not changed since the last nightly or when
-#   `ci` did not pass on that commit. Merges to main never publish anything by themselves.
+# - nightly: once a day, not before 04:00 Warsaw time (GitHub often starts scheduled runs hours
+#   late), from the head of main, published as the pre-release `nightly` (replaced every night).
+#   Skipped when main has not changed since the last nightly or when `ci` did not pass on that commit.
+#   Merges to main never publish anything by themselves.
 
 on:
   push:
     tags: ['v*']
   schedule:
-    # GitHub cron is UTC; 04:00 in Warsaw is 02:00 UTC in summer and 03:00 UTC in winter. Both run,
-    # and the prepare job keeps the one that falls on 04:00 local time.
-    - cron: '0 2 * * *'
-    - cron: '0 3 * * *'
+    # GitHub cron is UTC: 03:05 UTC is 04:05 in Warsaw in winter and 05:05 in summer, so a nightly
+    # never starts before 04:00 local time. One run a day, off the full hour, when GitHub's scheduler
+    # is least busy. The start time is not checked: GitHub has started these runs 7 to 9 hours late,
+    # and a check of the local hour then skipped every nightly (2026-11-25 to 2026-11-30: none was
+    # built, so the macOS packaging was tried only at a tag).
+    - cron: '5 3 * * *'
   workflow_dispatch:
     inputs:
       tag:
@@ -70,11 +73,6 @@ jobs:
             exit 0
           fi
           { echo "tag=nightly"; echo "nightly=true"; } >> "$GITHUB_OUTPUT"
-          if [[ "$EVENT" == "schedule" && "$(TZ=Europe/Warsaw date +%H)" != "04" ]]; then
-            echo "Not 04:00 in Warsaw (the other of the two UTC crons); no nightly."
-            echo "build=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
           sha=$(gh api "repos/$GH_REPO/commits/main" --jq .sha)
           echo "ref=$sha" >> "$GITHUB_OUTPUT"
           last=$(gh api "repos/$GH_REPO/git/ref/tags/nightly" --jq .object.sha 2>/dev/null || true)

@@ -1,5 +1,6 @@
 //! `align.*`: putting a scan into a coordinate system (design doc §6.1, milestone M1).
 use super::{CmdError, CmdResult, CommandSpec, ObjRef};
+use crate::messages as msg;
 use crate::{Session, command};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -44,7 +45,7 @@ fn apply_to(s: &mut Session, id: ObjectId, also: &[ObjRef], t: &Transform, apply
     ids.sort_unstable();
     ids.dedup();
     for i in ids {
-        let m = s.doc.mesh_mut(i).ok_or_else(|| CmdError::Params(format!("no mesh {i}")))?;
+        let m = s.doc.mesh_mut(i).ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [i.to_string()]))?;
         m.transform_rigid(t);
     }
     Ok(())
@@ -88,7 +89,10 @@ pub struct NPointIn {
 fn n_point(s: &mut Session, i: NPointIn) -> CmdResult<AlignOut> {
     let id = i.object.resolve(s, ObjectKind::Mesh)?;
     if i.from.len() != i.to.len() {
-        return Err(CmdError::Params(format!("{} `from` points but {} `to` points", i.from.len(), i.to.len())));
+        return Err(CmdError::params(
+            msg::align::FROM_POINTS_BUT_TO_POINTS,
+            [i.from.len().to_string(), i.to.len().to_string()],
+        ));
     }
     let from: Vec<Point3> = i.from.iter().map(|p| Point3::from(*p)).collect();
     let to: Vec<Point3> = i.to.iter().map(|p| Point3::from(*p)).collect();
@@ -153,23 +157,29 @@ pub struct IcpOut {
 fn target_mesh(s: &mut Session, r: &ObjRef) -> CmdResult<Arc<Mesh>> {
     let (id, kind) = r.resolve_any(s)?;
     match kind {
-        ObjectKind::Mesh => {
-            s.doc.mesh(id).map(|m| m.mesh.clone()).ok_or_else(|| CmdError::Params(format!("no mesh {id}")))
-        }
+        ObjectKind::Mesh => s
+            .doc
+            .mesh(id)
+            .map(|m| m.mesh.clone())
+            .ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [id.to_string()])),
         ObjectKind::Body => {
-            let b = s.doc.body(id).ok_or_else(|| CmdError::Params(format!("no body {id}")))?;
+            let b = s.doc.body(id).ok_or_else(|| CmdError::params(msg::common::NO_BODY, [id.to_string()]))?;
             let m = surfacecraft_kernel::tess::tessellate(&b.brep, None)?;
             Ok(Arc::new(m))
         }
-        ObjectKind::Primitive => {
-            s.doc.primitive(id).map(|p| p.patch.clone()).ok_or_else(|| CmdError::Params(format!("no primitive {id}")))
-        }
-        ObjectKind::Surface => {
-            s.doc.surface(id).map(|o| o.display.clone()).ok_or_else(|| CmdError::Params(format!("no surface {id}")))
-        }
+        ObjectKind::Primitive => s
+            .doc
+            .primitive(id)
+            .map(|p| p.patch.clone())
+            .ok_or_else(|| CmdError::params(msg::common::NO_PRIMITIVE, [id.to_string()])),
+        ObjectKind::Surface => s
+            .doc
+            .surface(id)
+            .map(|o| o.display.clone())
+            .ok_or_else(|| CmdError::params(msg::common::NO_SURFACE, [id.to_string()])),
         ObjectKind::Quad => Ok(Arc::new(s.doc.quad(id).map(|q| q.display_mesh()).unwrap_or_default())),
         ObjectKind::Region | ObjectKind::Sketch | ObjectKind::Feature => {
-            Err(CmdError::Params(format!("{id} is not geometry to align to; use a mesh, body or primitive")))
+            Err(CmdError::params(msg::align::NOT_ALIGNMENT_TARGET, [id.to_string()]))
         }
     }
 }
@@ -185,24 +195,23 @@ fn selection(
 ) -> CmdResult<Option<Vec<u32>>> {
     let tris: Vec<u32> = match (region, triangles) {
         (None, None) => return Ok(None),
-        (Some(_), Some(_)) => return Err(CmdError::Params("give either `region` or `triangles`, not both".into())),
+        (Some(_), Some(_)) => return Err(CmdError::params(msg::align::GIVE_REGION_OR_TRIANGLES, [])),
         (Some(r), None) => {
             let rid = r.resolve(s, ObjectKind::Region)?;
-            let reg = s.doc.region(rid).ok_or_else(|| CmdError::Params(format!("no region {rid}")))?;
+            let reg =
+                s.doc.region(rid).ok_or_else(|| CmdError::params(msg::common::NO_REGION_ID, [rid.to_string()]))?;
             if reg.mesh != mesh {
-                return Err(CmdError::Params(format!("region {rid} is not a region of the object being moved")));
+                return Err(CmdError::params(msg::align::REGION_NOT_OF_MOVED_OBJECT, [rid.to_string()]));
             }
             (*reg.triangles).clone()
         }
         (None, Some(t)) => t.to_vec(),
     };
     if tris.is_empty() {
-        return Err(CmdError::Params(
-            "the marked part has no triangles; use align.n_point with point pairs instead".into(),
-        ));
+        return Err(CmdError::params(msg::align::THE_MARKED_PART_HAS_NO_TRIANGLES, []));
     }
     if let Some(t) = tris.iter().find(|&&t| t as usize >= count) {
-        return Err(CmdError::Params(format!("triangle {t} is out of range (the object has {count})")));
+        return Err(CmdError::params(msg::align::TRIANGLE_OUT_OF_RANGE_FOR_OBJECT, [t.to_string(), count.to_string()]));
     }
     Ok(Some(tris))
 }
@@ -210,9 +219,13 @@ fn selection(
 fn icp_cmd(s: &mut Session, i: IcpIn) -> CmdResult<IcpOut> {
     let id = i.object.resolve(s, ObjectKind::Mesh)?;
     let target = target_mesh(s, &i.target)?;
-    let source = s.doc.mesh(id).map(|m| m.mesh.clone()).ok_or_else(|| CmdError::Params(format!("no mesh {id}")))?;
+    let source = s
+        .doc
+        .mesh(id)
+        .map(|m| m.mesh.clone())
+        .ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [id.to_string()]))?;
     if i.options.max_iterations > 10_000 {
-        return Err(CmdError::Params("max_iterations must be at most 10000".into()));
+        return Err(CmdError::params(msg::align::MAX_ITERATIONS_MUST_BE_AT_MOST, []));
     }
     let marked = selection(s, id, i.region.as_ref(), i.triangles.as_deref(), source.triangle_count())?;
     let local = marked.is_some();
@@ -221,31 +234,26 @@ fn icp_cmd(s: &mut Session, i: IcpIn) -> CmdResult<IcpOut> {
     let whole: &Mesh = &source;
     let fit_on: &Mesh = part.as_ref().unwrap_or(whole);
     if local && fit_on.vertex_count() < 6 {
-        return Err(CmdError::Params(format!(
-            "the marked part has {} points, at least 6 are needed for a local fit; use align.n_point with point pairs instead",
-            fit_on.vertex_count()
-        )));
+        return Err(CmdError::params(msg::align::MARKED_PART_TOO_FEW_POINTS, [fit_on.vertex_count().to_string()]));
     }
     let bvh = Bvh::build(&target);
     let rep = match icp_cancellable(fit_on, &bvh, &Transform::identity(), &i.options, &s.cancel) {
         Ok(rep) => rep,
         Err(surfacecraft_align::AlignError::Cancelled) => return Err(super::cancelled()),
         Err(e) if local => {
-            return Err(CmdError::Failed(format!(
-                "the local fit failed ({e}); use align.n_point with point pairs instead"
-            )));
+            return Err(CmdError::failed(msg::align::THE_LOCAL_FIT_FAILED_USE_ALIGN, [e.to_string()]));
         }
         Err(e) => return Err(e.into()),
     };
     if local && !rep.converged {
-        return Err(CmdError::Failed(format!(
-            "the local fit did not converge in {} iterations (last change {:.3e} mm); use align.n_point with point pairs instead",
-            rep.iterations, rep.last_delta
-        )));
+        return Err(CmdError::failed(
+            msg::align::THE_LOCAL_FIT_DID_NOT_CONVERGE,
+            [rep.iterations.to_string(), format!("{:.3e}", rep.last_delta)],
+        ));
     }
     let identity = Transform::identity();
     let measure = |pts: &[Point3], t: &Transform| {
-        rms_to_surface(&bvh, pts, t).ok_or_else(|| CmdError::Failed("there is nothing to measure the fit on".into()))
+        rms_to_surface(&bvh, pts, t).ok_or_else(|| CmdError::failed(msg::align::NOTHING_TO_MEASURE, []))
     };
     let rms_before_whole = measure(&whole.positions[..], &identity)?;
     let rms_after_whole = measure(&whole.positions[..], &rep.transform)?;
@@ -293,12 +301,12 @@ fn resolve_datum(s: &Session, d: &DatumIn, default_mesh: ObjectId) -> CmdResult<
                 Some(r) => r.resolve(s, ObjectKind::Mesh)?,
                 None => default_mesh,
             };
-            let m = s.doc.mesh(mid).ok_or_else(|| CmdError::Params(format!("no mesh {mid}")))?;
+            let m = s.doc.mesh(mid).ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [mid.to_string()]))?;
             let sub = m.mesh.submesh(plane_from_triangles);
             let orient: Vec3 =
                 (0..sub.triangle_count()).filter_map(|t| sub.face_normal(t).map(|n| n * sub.face_area(t))).sum();
             let f = surfacecraft_fit::plane::fit_plane(&sub.positions, Some(&orient))
-                .ok_or_else(|| CmdError::Params("the triangles do not define a plane".into()))?;
+                .ok_or_else(|| CmdError::params(msg::align::TRIANGLES_NOT_A_PLANE, []))?;
             Ok(Datum::Plane { point: f.point.into(), normal: f.normal.into() })
         }
     }
@@ -353,7 +361,11 @@ pub struct MeshAlignIn {
 
 fn principal(s: &mut Session, i: MeshAlignIn) -> CmdResult<AlignOut> {
     let id = i.object.resolve(s, ObjectKind::Mesh)?;
-    let m = s.doc.mesh(id).map(|m| m.mesh.clone()).ok_or_else(|| CmdError::Params(format!("no mesh {id}")))?;
+    let m = s
+        .doc
+        .mesh(id)
+        .map(|m| m.mesh.clone())
+        .ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [id.to_string()]))?;
     let t = principal_frame(&m)?;
     apply_to(s, id, &i.also, &t, i.apply)?;
     Ok(out(id, &t, None, i.apply))
@@ -361,7 +373,11 @@ fn principal(s: &mut Session, i: MeshAlignIn) -> CmdResult<AlignOut> {
 
 fn center(s: &mut Session, i: MeshAlignIn) -> CmdResult<AlignOut> {
     let id = i.object.resolve(s, ObjectKind::Mesh)?;
-    let m = s.doc.mesh(id).map(|m| m.mesh.clone()).ok_or_else(|| CmdError::Params(format!("no mesh {id}")))?;
+    let m = s
+        .doc
+        .mesh(id)
+        .map(|m| m.mesh.clone())
+        .ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [id.to_string()]))?;
     let t = Transform::translation(-m.bbox().center().coords);
     apply_to(s, id, &i.also, &t, i.apply)?;
     Ok(out(id, &t, None, i.apply))

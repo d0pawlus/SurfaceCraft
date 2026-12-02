@@ -345,6 +345,7 @@ fn every_catalogue_text_can_be_drawn() {
             // the Polish texts of the engine's descriptions and messages are drawn like any other
             texts.extend(i18n::hints_pl().values().cloned());
             texts.extend(i18n::engine_messages_pl().into_values());
+            texts.extend(i18n::messages_pl().values().cloned());
         }
         let mut h = Harness::builder().build_ui(move |ui| {
             for text in &texts {

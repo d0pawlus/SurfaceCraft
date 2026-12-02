@@ -98,7 +98,7 @@ fn cancel_gives_control_back_with_the_document_from_before() {
     assert_eq!(app.palette_command, Some("region.auto_segment"), "the tool stays open to try again");
     let last = app.session.log.last().unwrap();
     assert_eq!((last.command.as_str(), last.ok), ("region.auto_segment", false));
-    assert_eq!(last.outcome, json!({"kind": "failed", "message": "cancelled"}));
+    assert_eq!(last.outcome, json!({"kind": "failed", "message": "cancelled", "code": "cancelled", "args": []}));
     // the app works on: the next command runs
     assert!(app.run_command("mesh.synth", json!({"shape": "box"})).is_ok());
 }

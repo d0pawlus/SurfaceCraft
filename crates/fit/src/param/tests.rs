@@ -179,7 +179,7 @@ fn a_cancelled_flattening_returns_the_cancellation() {
     let mesh = grid_mesh(60, |_, _| true);
     let cancel = Cancel::new();
     cancel.cancel();
-    assert_eq!(flatten_cancellable(&mesh, &all_ids(&mesh), 20, &cancel).unwrap_err(), CANCELLED);
+    assert_eq!(flatten_cancellable(&mesh, &all_ids(&mesh), 20, &cancel).unwrap_err(), FlattenError::Cancelled);
     // a token that is not set changes nothing
     let ok = flatten_cancellable(&mesh, &all_ids(&mesh), 20, &Cancel::new()).unwrap();
     assert_eq!(ok.flipped, 0);
