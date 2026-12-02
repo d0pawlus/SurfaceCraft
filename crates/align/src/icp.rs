@@ -59,6 +59,10 @@ pub struct IcpReport {
 /// it, which faces the other way.
 const NORMAL_AGREEMENT: f64 = 0.5;
 
+/// How many times the agreeing pairs the opposing ones must be to take the source as wound the
+/// other way (see [`facing`]).
+const OPPOSED_MAJORITY: usize = 2;
+
 /// Every `stride`-th vertex, the stride that keeps at most `max` of them.
 fn stride_of(source: &Mesh, max: usize) -> usize {
     source.vertex_count().div_ceil(max.max(1)).max(1)
@@ -78,11 +82,14 @@ fn sample_normals(source: &Mesh, max: usize) -> Vec<Vec3> {
         .collect()
 }
 
-/// Which way the source faces the target: +1 when most kept pairs have agreeing normals, -1 when
-/// most oppose (a source wound the other way), so the test of [`NORMAL_AGREEMENT`] reads either.
+/// Which way the source faces the target: -1 only when the opposing pairs outnumber the agreeing
+/// ones by [`OPPOSED_MAJORITY`] (a source wound the other way, whose pairs nearly all oppose), +1
+/// otherwise, so the test of [`NORMAL_AGREEMENT`] reads either. A source wound the usual way that
+/// starts half a wall off a thin part has about as many pairs across the wall (opposing) as on
+/// it: a plain majority would be a coin toss there, and a wrong toss drops every right pair.
 fn facing(dots: impl Iterator<Item = f64>) -> f64 {
     let (agree, oppose) = dots.fold((0usize, 0usize), |(a, o), d| if d >= 0.0 { (a + 1, o) } else { (a, o + 1) });
-    if oppose > agree { -1.0 } else { 1.0 }
+    if oppose > OPPOSED_MAJORITY * agree { -1.0 } else { 1.0 }
 }
 
 /// Exact rotation for the small rotation vector `w`.
@@ -333,26 +340,38 @@ mod tests {
 
     /// A thin plate (1 mm) and a copy of it moved by a small motion that brings samples of one
     /// face closer to the other face: pairs across the plate pull the copy into the wall.
-    fn thin_plate_case() -> (Mesh, Transform) {
+    fn thin_plate_case(across: f64) -> (Mesh, Transform) {
         let target = synth::cuboid(Point3::new(-30.0, -20.0, -0.5), Vec3::new(60.0, 40.0, 1.0), 24);
         let truth = Transform::rotation_axis_angle(&Vec3::new(1.0, 0.4, 0.2).normalize(), 2.0_f64.to_radians())
-            .then_after(&Transform::translation(Vec3::new(0.4, -0.3, 0.7)));
+            .then_after(&Transform::translation(Vec3::new(0.4, -0.3, across)));
         (target, truth)
     }
 
     #[test]
+    fn the_side_is_taken_as_wound_alike_unless_the_opposing_pairs_clearly_win() {
+        assert_eq!(facing([1.0, -1.0].into_iter()), 1.0, "a tie");
+        assert_eq!(facing([1.0, -1.0, -1.0].into_iter()), 1.0, "two to one");
+        assert_eq!(facing([1.0, -1.0, -1.0, -1.0].into_iter()), -1.0, "three to one");
+        assert_eq!(facing(std::iter::empty()), 1.0);
+    }
+
+    #[test]
     fn a_thin_plate_comes_back_when_its_faces_are_not_paired_across_the_wall() {
-        let (target, truth) = thin_plate_case();
-        let source = target.transformed(&truth.inverse());
-        let rep = icp(&source, &Bvh::build(&target), &Transform::identity(), &IcpOptions::default()).unwrap();
-        let err = rep.transform.max_displacement(&truth, &source.positions);
-        assert!(rep.converged, "{rep:?}");
-        assert!(err <= 1e-6, "max displacement from the true motion: {err} mm");
+        // 0.7 and 0.9 mm across a 1 mm plate: one face of the copy is nearer the far face
+        for across in [0.7, 0.9] {
+            let (target, truth) = thin_plate_case(across);
+            let source = target.transformed(&truth.inverse());
+            let rep = icp(&source, &Bvh::build(&target), &Transform::identity(), &IcpOptions::default()).unwrap();
+            let err = rep.transform.max_displacement(&truth, &source.positions);
+            assert!(rep.converged, "{across}: {rep:?}");
+            assert!(err <= 1e-6, "{across}: max displacement from the true motion: {err} mm");
+        }
     }
 
     #[test]
     fn a_source_wound_the_other_way_still_aligns() {
-        let (target, truth) = thin_plate_case();
+        // a start within the wall: every pair of the reversed copy opposes
+        let (target, truth) = thin_plate_case(0.3);
         let moved = target.transformed(&truth.inverse());
         let source = Mesh {
             positions: moved.positions.clone(),
