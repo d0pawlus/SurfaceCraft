@@ -57,6 +57,28 @@ fn assert_refused(s: &Session, out: &Value, code: &str, objects: usize) {
     assert_eq!(issue["severity"], json!("refusal"));
     assert_eq!(s.doc.summaries().len(), objects, "nothing was added");
     assert_eq!(s.history.undo_labels().len(), 0, "a refusal is no undo step");
+    assert_coded(out);
+}
+
+/// Every issue and the note carry one code of the merge messages whose template, filled with the
+/// values, is exactly the English text beside it (so a front end that translates by code says the same).
+fn assert_coded(out: &Value) {
+    let catalogue = surfacecraft_engine::message::catalogue();
+    let said = |text: &Value, coded: &Value| {
+        let coded = coded.as_array().unwrap();
+        assert_eq!(coded.len(), 1, "{coded:?}");
+        let code = coded[0]["code"].as_str().unwrap();
+        assert!(code.starts_with("merge_"), "{code}");
+        let args: Vec<String> =
+            coded[0]["args"].as_array().unwrap().iter().map(|a| a.as_str().unwrap().to_string()).collect();
+        let message = catalogue.iter().find(|m| m.code == code).unwrap();
+        assert_eq!(message.placeholders(), args.len(), "{code}");
+        assert_eq!(message.render(&args), text.as_str().unwrap(), "{code}");
+    };
+    for issue in out["issues"].as_array().unwrap() {
+        said(&issue["message"], &issue["message_coded"]);
+    }
+    said(&out["note"], &out["note_coded"]);
 }
 
 #[test]
@@ -242,6 +264,7 @@ fn identical_scans_give_one_copy() {
     assert!(codes(&out).contains(&"scan_fully_covered".to_string()));
     assert_eq!(out["scans"][1]["kept"], json!(0));
     assert!(out["pairs"][0]["rms"].as_f64().unwrap() <= 1e-9, "the copies agree to rounding");
+    assert_coded(&out);
 }
 
 #[test]
