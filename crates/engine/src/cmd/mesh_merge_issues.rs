@@ -36,28 +36,49 @@ fn alignment_out(i: &Issue, warn: bool) -> Option<MergeIssueOut> {
     let reach = REACH_TOLERANCES.to_string();
     Some(match i {
         Issue::Misaligned { a, b, near, over, beyond_share, rms, p95 } => {
-            let message = if warn { msg::merge::MISALIGNED_WARNED } else { msg::merge::MISALIGNED_REFUSED };
-            let said = Said::new(
-                message,
-                [
-                    n(*a),
-                    n(*b),
-                    percent(*beyond_share, 1),
-                    n(*near),
-                    format!("{rms:.4}"),
-                    format!("{p95:.4}"),
-                    n(*over),
-                    reach,
-                ],
-            );
+            let said = if warn {
+                Said::new(
+                    msg::merge::MISALIGNED_WARNED,
+                    [
+                        n(*a),
+                        n(*b),
+                        percent(*beyond_share, 1),
+                        n(*near),
+                        format!("{rms:.4}"),
+                        format!("{p95:.4}"),
+                        n(*over),
+                        reach,
+                    ],
+                )
+            } else {
+                Said::new(
+                    msg::merge::MISALIGNED_REFUSED,
+                    [
+                        n(*a),
+                        n(*b),
+                        percent(*beyond_share, 1),
+                        n(*near),
+                        format!("{rms:.4}"),
+                        format!("{p95:.4}"),
+                        n(*over),
+                        reach,
+                    ],
+                )
+            };
             issue("scans_misaligned", severity, vec![*a, *b], said)
         }
         Issue::Displaced { a, b, samples, over, within, offset } => {
-            let message = if warn { msg::merge::DISPLACED_WARNED } else { msg::merge::DISPLACED_REFUSED };
-            let said = Said::new(
-                message,
-                [n(*a), n(*b), n(*over), n(*samples), n(*a), n(*b), reach, format!("{offset:.4}"), n(*within)],
-            );
+            let said = if warn {
+                Said::new(
+                    msg::merge::DISPLACED_WARNED,
+                    [n(*a), n(*b), n(*over), n(*samples), n(*a), n(*b), reach, format!("{offset:.4}"), n(*within)],
+                )
+            } else {
+                Said::new(
+                    msg::merge::DISPLACED_REFUSED,
+                    [n(*a), n(*b), n(*over), n(*samples), n(*a), n(*b), reach, format!("{offset:.4}"), n(*within)],
+                )
+            };
             issue("scans_misaligned", severity, vec![*a, *b], said)
         }
         _ => return None,
@@ -130,21 +151,37 @@ fn scan_notice(i: &Issue) -> Option<MergeIssueOut> {
 fn pair_notice(i: &Issue) -> Option<MergeIssueOut> {
     Some(match i {
         Issue::LayersApart { a, b, over, related, offset, spread, one_offset } => {
-            let message = if *one_offset { msg::merge::LAYERS_APART_SHIFT } else { msg::merge::LAYERS_APART_TILT };
-            let said = Said::new(
-                message,
-                [
-                    n(*a),
-                    n(*b),
-                    n(*over),
-                    n(*related),
-                    n(*a),
-                    n(*b),
-                    REACH_TOLERANCES.to_string(),
-                    format!("{offset:.4}"),
-                    format!("{spread:.4}"),
-                ],
-            );
+            let said = if *one_offset {
+                Said::new(
+                    msg::merge::LAYERS_APART_SHIFT,
+                    [
+                        n(*a),
+                        n(*b),
+                        n(*over),
+                        n(*related),
+                        n(*a),
+                        n(*b),
+                        REACH_TOLERANCES.to_string(),
+                        format!("{offset:.4}"),
+                        format!("{spread:.4}"),
+                    ],
+                )
+            } else {
+                Said::new(
+                    msg::merge::LAYERS_APART_TILT,
+                    [
+                        n(*a),
+                        n(*b),
+                        n(*over),
+                        n(*related),
+                        n(*a),
+                        n(*b),
+                        REACH_TOLERANCES.to_string(),
+                        format!("{offset:.4}"),
+                        format!("{spread:.4}"),
+                    ],
+                )
+            };
             issue("layers_apart", "warning", vec![*a, *b], said)
         }
         Issue::SmallOverlap { a, b, near, over } => issue(
