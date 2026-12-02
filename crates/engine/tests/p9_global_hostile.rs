@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use surfacecraft_engine::{EngineError, Job, JobPoll, Session, cmd};
+use surfacecraft_engine::{EngineError, Job, JobPoll, Session};
 use surfacecraft_geom::{Mesh, Point3, Vec3, synth};
 
 fn cube(name: &str, s: &mut Session) {
@@ -113,6 +113,6 @@ fn a_cancelled_global_alignment_stops_early_and_changes_nothing() {
             }
         }
     };
-    assert_eq!(done.result, Err(EngineError::Failed(cmd::CANCELLED.into())));
+    assert_eq!(done.result, Err(EngineError::Cancelled));
     assert_eq!(done.session.history.undo_labels().len(), s.history.undo_labels().len());
 }

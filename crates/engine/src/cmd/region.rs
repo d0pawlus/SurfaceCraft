@@ -1,5 +1,6 @@
 //! `region.*`: persistent regions of a mesh (design doc §6.2: Region as a first-class entity).
 use super::{CmdError, CmdResult, CommandSpec, ObjRef};
+use crate::messages as msg;
 use crate::{Session, command};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -38,7 +39,7 @@ pub struct RegionInfo {
 }
 
 pub(crate) fn info(s: &Session, id: ObjectId) -> CmdResult<RegionInfo> {
-    let r = s.doc.region(id).ok_or_else(|| CmdError::Params(format!("no region {id}")))?;
+    let r = s.doc.region(id).ok_or_else(|| CmdError::params(msg::common::NO_REGION_ID, [id.to_string()]))?;
     Ok(RegionInfo {
         id,
         name: r.name.clone(),
@@ -53,18 +54,18 @@ pub(crate) fn info(s: &Session, id: ObjectId) -> CmdResult<RegionInfo> {
 fn check_tris(s: &Session, mesh: ObjectId, tris: &[u32]) -> CmdResult<()> {
     let n = s.doc.mesh(mesh).map_or(0, |m| m.mesh.triangle_count());
     if tris.is_empty() {
-        return Err(CmdError::Params("no triangles given".into()));
+        return Err(CmdError::params(msg::region::NO_TRIANGLES_GIVEN, []));
     }
     if let Some(t) = tris.iter().find(|&&t| t as usize >= n) {
-        return Err(CmdError::Params(format!("triangle {t} is out of range (mesh has {n})")));
+        return Err(CmdError::params(msg::region::TRIANGLE_IS_OUT_OF_RANGE_MESH, [t.to_string(), n.to_string()]));
     }
     Ok(())
 }
 
 /// Classifies a region by an automatic fit (stores kind and RMS).
 pub(crate) fn classify(s: &mut Session, id: ObjectId) -> CmdResult<()> {
-    let r = s.doc.region(id).ok_or_else(|| CmdError::Params(format!("no region {id}")))?;
-    let m = s.doc.mesh(r.mesh).ok_or_else(|| CmdError::Params(format!("no mesh {}", r.mesh)))?;
+    let r = s.doc.region(id).ok_or_else(|| CmdError::params(msg::common::NO_REGION_ID, [id.to_string()]))?;
+    let m = s.doc.mesh(r.mesh).ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [r.mesh.to_string()]))?;
     let normals = m.mesh.vertex_normals();
     let (p, n) = region_points(&m.mesh, &normals, &r.triangles);
     let fit = fit_auto(&p, &n);
@@ -118,9 +119,13 @@ fn grow(s: &mut Session, i: GrowIn) -> CmdResult<RegionInfo> {
     check_tris(s, mesh, &i.triangles)?;
     let ang = i.max_angle_deg.unwrap_or(15.0);
     if !(ang.is_finite() && ang > 0.0 && ang < 180.0) {
-        return Err(CmdError::Params("max_angle_deg must be in (0, 180)".into()));
+        return Err(CmdError::params(msg::region::MAX_ANGLE_DEG_OUT_OF_RANGE, []));
     }
-    let m = s.doc.mesh(mesh).map(|m| m.mesh.clone()).ok_or_else(|| CmdError::Params(format!("no mesh {mesh}")))?;
+    let m = s
+        .doc
+        .mesh(mesh)
+        .map(|m| m.mesh.clone())
+        .ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [mesh.to_string()]))?;
     let tris = grow_smooth(&m, &i.triangles, ang);
     let id = s.doc.add_region(i.name.as_deref().unwrap_or("region"), mesh, tris);
     classify(s, id)?;
@@ -186,9 +191,13 @@ pub(crate) fn auto_segment(s: &mut Session, i: AutoIn) -> CmdResult<RegionsOut> 
     let mesh = i.mesh.resolve(s, ObjectKind::Mesh)?;
     let o = &i.options;
     if !(o.tolerance.is_finite() && o.tolerance > 0.0) || !o.max_angle_deg.is_finite() {
-        return Err(CmdError::Params("tolerance must be positive and the angle finite".into()));
+        return Err(CmdError::params(msg::region::TOLERANCE_OR_ANGLE_INVALID, []));
     }
-    let m = s.doc.mesh(mesh).map(|m| m.mesh.clone()).ok_or_else(|| CmdError::Params(format!("no mesh {mesh}")))?;
+    let m = s
+        .doc
+        .mesh(mesh)
+        .map(|m| m.mesh.clone())
+        .ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [mesh.to_string()]))?;
     let (options, noise) = with_noise(&m, &m, o)?;
     if i.replace {
         s.doc.regions.retain(|r| r.mesh != mesh);
@@ -221,16 +230,20 @@ pub struct MergeIn {
 
 fn merge(s: &mut Session, i: MergeIn) -> CmdResult<RegionInfo> {
     if i.regions.len() < 2 {
-        return Err(CmdError::Params("give at least two regions".into()));
+        return Err(CmdError::params(msg::region::GIVE_AT_LEAST_TWO_REGIONS, []));
     }
     let ids: Vec<ObjectId> = i.regions.iter().map(|r| r.resolve(s, ObjectKind::Region)).collect::<CmdResult<_>>()?;
     let first = ids[0];
-    let mesh = s.doc.region(first).map(|r| r.mesh).ok_or_else(|| CmdError::Params(format!("no region {first}")))?;
+    let mesh = s
+        .doc
+        .region(first)
+        .map(|r| r.mesh)
+        .ok_or_else(|| CmdError::params(msg::common::NO_REGION_ID, [first.to_string()]))?;
     let mut all: Vec<u32> = Vec::new();
     for id in &ids {
-        let r = s.doc.region(*id).ok_or_else(|| CmdError::Params(format!("no region {id}")))?;
+        let r = s.doc.region(*id).ok_or_else(|| CmdError::params(msg::common::NO_REGION_ID, [id.to_string()]))?;
         if r.mesh != mesh {
-            return Err(CmdError::Params("regions of different meshes cannot be merged".into()));
+            return Err(CmdError::params(msg::region::REGIONS_OF_DIFFERENT_MESHES_MERGE, []));
         }
         all.extend(r.triangles.iter().copied());
     }
@@ -283,18 +296,22 @@ fn components(mesh: &surfacecraft_geom::Mesh, tris: &[u32]) -> Vec<Vec<u32>> {
 
 fn split(s: &mut Session, i: SplitIn) -> CmdResult<RegionsOut> {
     let id = i.region.resolve(s, ObjectKind::Region)?;
-    let r = s.doc.region(id).cloned().ok_or_else(|| CmdError::Params(format!("no region {id}")))?;
+    let r = s.doc.region(id).cloned().ok_or_else(|| CmdError::params(msg::common::NO_REGION_ID, [id.to_string()]))?;
     let pieces: Vec<Vec<u32>> = match i.triangles {
         Some(t) => {
             let moved: HashSet<u32> = t.into_iter().collect();
             let (a, b): (Vec<u32>, Vec<u32>) = r.triangles.iter().partition(|x| !moved.contains(x));
             if a.is_empty() || b.is_empty() {
-                return Err(CmdError::Params("the triangles must be a non-empty, proper part of the region".into()));
+                return Err(CmdError::params(msg::region::THE_TRIANGLES_MUST_BE_A_NON, []));
             }
             vec![a, b]
         }
         None => {
-            let m = s.doc.mesh(r.mesh).map(|m| m.mesh.clone()).ok_or_else(|| CmdError::Params("no mesh".into()))?;
+            let m = s
+                .doc
+                .mesh(r.mesh)
+                .map(|m| m.mesh.clone())
+                .ok_or_else(|| CmdError::params(msg::common::NO_MESH_GIVEN, []))?;
             components(&m, &r.triangles)
         }
     };
@@ -360,31 +377,39 @@ pub struct ResegmentIn {
 fn resegment(s: &mut Session, i: ResegmentIn) -> CmdResult<RegionChangeOut> {
     let o = &i.options;
     if !(o.tolerance.is_finite() && o.tolerance > 0.0) || !o.max_angle_deg.is_finite() {
-        return Err(CmdError::Params("tolerance must be positive and the angle finite".into()));
+        return Err(CmdError::params(msg::region::TOLERANCE_OR_ANGLE_INVALID, []));
     }
     let mut ids: Vec<ObjectId> =
         i.regions.iter().map(|r| r.resolve(s, ObjectKind::Region)).collect::<CmdResult<_>>()?;
     ids.sort_unstable();
     ids.dedup();
     let Some(&first) = ids.first() else {
-        return Err(CmdError::Params("give at least one region".into()));
+        return Err(CmdError::params(msg::region::GIVE_AT_LEAST_ONE_REGION, []));
     };
-    let mesh = s.doc.region(first).map(|r| r.mesh).ok_or_else(|| CmdError::Params(format!("no region {first}")))?;
+    let mesh = s
+        .doc
+        .region(first)
+        .map(|r| r.mesh)
+        .ok_or_else(|| CmdError::params(msg::common::NO_REGION_ID, [first.to_string()]))?;
     let mut all: Vec<u32> = Vec::new();
     for id in &ids {
-        let r = s.doc.region(*id).ok_or_else(|| CmdError::Params(format!("no region {id}")))?;
+        let r = s.doc.region(*id).ok_or_else(|| CmdError::params(msg::common::NO_REGION_ID, [id.to_string()]))?;
         if r.mesh != mesh {
-            return Err(CmdError::Params("regions of different meshes cannot be resegmented together".into()));
+            return Err(CmdError::params(msg::region::REGIONS_OF_DIFFERENT_MESHES_CANNOT_BE_RESEGMENTED, []));
         }
         all.extend(r.triangles.iter().copied());
     }
     all.sort_unstable();
     all.dedup();
-    let m = s.doc.mesh(mesh).map(|m| m.mesh.clone()).ok_or_else(|| CmdError::Params(format!("no mesh {mesh}")))?;
+    let m = s
+        .doc
+        .mesh(mesh)
+        .map(|m| m.mesh.clone())
+        .ok_or_else(|| CmdError::params(msg::common::NO_MESH_ID, [mesh.to_string()]))?;
     let n = m.triangle_count();
     all.retain(|&t| (t as usize) < n);
     if all.is_empty() {
-        return Err(CmdError::Params("the regions hold no triangles".into()));
+        return Err(CmdError::params(msg::region::THE_REGIONS_HOLD_NO_TRIANGLES, []));
     }
     // the triangles alone form the sub-mesh, so its outer edges bound the growth
     // the noise is measured on the selected geometry (the part may be noisier or cleaner than the
@@ -393,11 +418,10 @@ fn resegment(s: &mut Session, i: ResegmentIn) -> CmdResult<RegionChangeOut> {
     let (options, noise) = with_noise(&m, &sub, o)?;
     let segs = segment_cancellable(&sub, &options, &s.cancel).ok_or_else(super::cancelled)?;
     if segs.is_empty() {
-        return Err(CmdError::Failed(format!(
-            "no surface of at least {} triangles was found in the {} triangles of the regions; they are kept as they were",
-            o.min_triangles,
-            all.len()
-        )));
+        return Err(CmdError::failed(
+            msg::region::NO_SURFACE_OF_AT_LEAST_TRIANGLES,
+            [o.min_triangles.to_string(), all.len().to_string()],
+        ));
     }
     let mut touched: Vec<(ObjectId, bool)> = Vec::new();
     for (k, seg) in segs.into_iter().enumerate() {

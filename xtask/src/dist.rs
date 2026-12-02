@@ -252,13 +252,55 @@ fn package_macos(l: &Layout<'_>, base: &str) -> Result<(), String> {
     let mut link = Command::new("ln");
     link.args(["-s", "/Applications"]).arg(volume.join("Applications"));
     super::run(link, "dist: Applications link")?;
-    let mut image = Command::new("hdiutil");
-    image
-        .args(["create", "-volname", product, "-srcfolder"])
-        .arg(&volume)
-        .args(["-ov", "-format", "UDZO"])
-        .arg(l.out.join(format!("{base}.dmg")));
-    super::run(image, "dist: disk image (macOS)")
+    // hdiutil sizes the image from the folder itself, and on GitHub's runners that estimate has come
+    // out too small ("No space left on device", v0.4.0, run 46540467171; the retry passed): give it
+    // an explicit size with room to spare, and try again a few times
+    let size = format!("{}m", dmg_size_mb(dir_size(&volume)?));
+    let dmg = l.out.join(format!("{base}.dmg"));
+    for attempt in 1..=DMG_ATTEMPTS {
+        let mut image = Command::new("hdiutil");
+        image
+            .args(["create", "-volname", product, "-size", &size, "-srcfolder"])
+            .arg(&volume)
+            .args(["-ov", "-format", "UDZO"])
+            .arg(&dmg);
+        match super::run(image, &format!("dist: disk image (macOS, {size}, attempt {attempt} of {DMG_ATTEMPTS})")) {
+            Ok(()) => return Ok(()),
+            Err(e) if attempt == DMG_ATTEMPTS => return Err(e),
+            Err(e) => {
+                eprintln!("{e}; trying again in {} s", DMG_RETRY_PAUSE.as_secs());
+                std::thread::sleep(DMG_RETRY_PAUSE);
+            }
+        }
+    }
+    Err("dist: disk image (macOS): no attempt was made".into())
+}
+
+/// How many times `hdiutil create` is tried before the package fails.
+const DMG_ATTEMPTS: u32 = 3;
+/// The pause between two attempts of `hdiutil create`.
+const DMG_RETRY_PAUSE: std::time::Duration = std::time::Duration::from_secs(10);
+/// Room added to the measured size of the disk image's folder: 30 % (file system overhead, block
+/// rounding) plus a fixed margin in MiB.
+const DMG_SIZE_PERCENT: u64 = 130;
+const DMG_HEADROOM_MB: u64 = 32;
+
+/// The size, in MiB, of a disk image holding `bytes` of files.
+fn dmg_size_mb(bytes: u64) -> u64 {
+    const MIB: u64 = 1024 * 1024;
+    bytes.saturating_mul(DMG_SIZE_PERCENT).div_ceil(100 * MIB).saturating_add(DMG_HEADROOM_MB)
+}
+
+/// The bytes of the files under `dir`, symbolic links counted as links (not followed).
+fn dir_size(dir: &Path) -> Result<u64, String> {
+    let mut total = 0u64;
+    let entries = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    for entry in entries {
+        let path = entry.map_err(|e| format!("{}: {e}", dir.display()))?.path();
+        let meta = std::fs::symlink_metadata(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        total = total.saturating_add(if meta.is_dir() { dir_size(&path)? } else { meta.len() });
+    }
+    Ok(total)
 }
 
 /// `Info.plist` of the bundle. Apple wants dotted numbers in `CFBundleShortVersionString` and
@@ -439,7 +481,10 @@ fn compress(h: &mut [u32; 8], block: &[u8]) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Meta, check_tag, desktop_entry, hex, info_plist, platform_token, sha256, tag_arg};
+    use super::{
+        DMG_HEADROOM_MB, Meta, check_tag, desktop_entry, dir_size, dmg_size_mb, hex, info_plist, platform_token,
+        sha256, tag_arg,
+    };
 
     fn meta(version: &str) -> Meta {
         Meta {
@@ -497,6 +542,29 @@ mod tests {
         assert!(plist.contains("<string>dev.pawlus.surfacecraft</string>"));
         assert!(plist.contains("<key>CFBundleShortVersionString</key>\n  <string>0.2.0</string>"));
         assert!(plist.contains("<key>SurfaceCraftVersion</key>\n  <string>0.2.0-beta.1</string>"));
+    }
+
+    #[test]
+    fn the_disk_image_has_room_beyond_its_files() {
+        const MIB: u64 = 1024 * 1024;
+        assert_eq!(dmg_size_mb(0), DMG_HEADROOM_MB);
+        // 100 MiB of files: 130 MiB plus the fixed margin
+        assert_eq!(dmg_size_mb(100 * MIB), 130 + DMG_HEADROOM_MB);
+        // a part of a MiB rounds up, never down
+        assert_eq!(dmg_size_mb(1), 1 + DMG_HEADROOM_MB);
+        assert!(dmg_size_mb(u64::MAX) > DMG_HEADROOM_MB, "no overflow on absurd sizes");
+    }
+
+    #[test]
+    fn the_folder_size_counts_nested_files() {
+        let dir = std::env::temp_dir().join(format!("sc-dist-size-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("App.app/Contents")).unwrap();
+        std::fs::write(dir.join("LICENSE"), vec![0u8; 1000]).unwrap();
+        std::fs::write(dir.join("App.app/Contents/binary"), vec![0u8; 5000]).unwrap();
+        let size = dir_size(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(size, Ok(6000));
     }
 
     #[test]

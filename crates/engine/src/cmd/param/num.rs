@@ -6,6 +6,7 @@
 //! types is a union: the number (an integer for [`Count`]), marked `x-expr` so that forms keep
 //! their numeric widgets, or the expression object `{"expr": "text"}`.
 use super::super::{CmdError, CmdResult};
+use crate::messages as msg;
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -147,7 +148,9 @@ impl<'a> ExprSet<'a> {
         match n {
             Num::Value(v) => Ok(*v),
             Num::Expr(text) => {
-                let v = self.params.eval(text).map_err(|e| CmdError::Params(format!("{key} (`{text}`): {e}")))?;
+                let v = self.params.eval(text).map_err(|e| {
+                    CmdError::params(msg::param::EXPRESSION_FAILED, [key.to_string(), text.to_string(), e.to_string()])
+                })?;
                 self.exprs.insert(key.to_string(), text.clone());
                 Ok(v)
             }
