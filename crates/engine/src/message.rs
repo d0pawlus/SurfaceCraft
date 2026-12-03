@@ -9,6 +9,8 @@
 //! The messages are declared in [`crate::messages`], one file per command area; each file lists
 //! its messages in an `ALL` slice and [`catalogue`] joins them, which is what the completeness
 //! test of the locale files reads.
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::ops::Deref;
 
@@ -121,6 +123,47 @@ impl From<&str> for Detail {
     }
 }
 
+/// The code and the values of a message that a result carries next to its English text (a note, a
+/// warning, the message of an issue, the reason of a verdict). A result field `x` that holds such a
+/// text has a sibling `x_coded`, a list of these: one entry for a text, one per part for a text
+/// that was joined from several (the front end translates each part and joins them as the engine
+/// does), and the list is empty for text that has no code. See `docs/error-codes.md`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Coded {
+    /// The stable code of the message, as in `messages.pl.json`.
+    pub code: String,
+    /// The values of the template, as strings, in the order of its `{}`.
+    #[serde(default)]
+    pub args: Vec<String>,
+}
+
+/// A text of a result with its code: the English words as `format!` would have written them and
+/// the [`Coded`] that lets a front end say them in its own language. This is the one way a result
+/// text with a code is made, and the one the completeness test of the sites reads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Said {
+    /// The English text, the template with the values in it.
+    pub text: String,
+    /// The code and the values.
+    pub coded: Coded,
+}
+
+impl Said {
+    /// The text of `message` with `args`.
+    #[must_use]
+    pub fn new(message: Message, args: impl IntoIterator<Item = String>) -> Self {
+        let args: Vec<String> = args.into_iter().collect();
+        Self { text: message.render(&args), coded: Coded { code: message.code.to_string(), args } }
+    }
+
+    /// `parts` joined with `; ` (the way notes are written in one string) and their codes in order.
+    #[must_use]
+    pub fn joined(parts: Vec<Said>) -> (String, Vec<Coded>) {
+        let text = parts.iter().map(|p| p.text.as_str()).collect::<Vec<_>>().join("; ");
+        (text, parts.into_iter().map(|p| p.coded).collect())
+    }
+}
+
 /// Every message of the engine, in the order of the area files.
 #[must_use]
 pub fn catalogue() -> Vec<Message> {
@@ -146,6 +189,16 @@ mod tests {
         assert_eq!(TWO.render(&[]), "a  and a ");
         let many: Vec<String> = (0..5).map(|i| i.to_string()).collect();
         assert_eq!(TWO.render(&many), "a 0 and a 1");
+    }
+
+    #[test]
+    fn a_said_text_keeps_its_words_code_and_values() {
+        let said = Said::new(TWO, ["x".to_string(), "y".to_string()]);
+        assert_eq!(said.text, "a x and a y");
+        assert_eq!(said.coded, Coded { code: "two".into(), args: vec!["x".into(), "y".into()] });
+        let (text, coded) = Said::joined(vec![said.clone(), Said::new(TWO, [])]);
+        assert_eq!(text, "a x and a y; a  and a ");
+        assert_eq!(coded.len(), 2);
     }
 
     #[test]

@@ -28,6 +28,11 @@ are pull requests in <https://github.com/d0pawlus/SurfaceCraft>.
   `cancelled` (kind `failed`, as before); `body.from_regions` faces have `skipped`, regions left out by
   `scan.to_solid` have `reason_code`, and skipped attempts have `code`. Free text (errors of the kernel and libraries) has the one code
   `kernel_error`, with the text as its only value. `app.describe` on an unknown id now says "no such command" (code `no_such_command`) instead of "unknown command".
+- `mesh.merge` results carry the codes of their texts as well: each issue has `message_coded` and
+  the result has `note_coded` (a list of `{"code", "args"}`), next to the English `message` and
+  `note`, which are unchanged. The 28 messages of the merge (codes `merge_*`) are listed in
+  `docs/error-codes.md`, and the Polish interface shows the issues and the note of the "Many scans"
+  wizard in Polish.
 
 ### Changed
 
@@ -57,6 +62,13 @@ are pull requests in <https://github.com/d0pawlus/SurfaceCraft>.
   20 minutes and could not be cancelled. The rotation nearest to a matrix is now a polar
   decomposition of at most 64 steps; the inside-out copy is placed in under a second, never as
   `unique`, with `orientation_issue` saying why (#186).
+- `align.icp` no longer pairs a point with a surface that faces the other way: a pair counts only
+  when the normals of the point and of the surface agree within 60 degrees (the side is read once
+  from most pairs, so a scan wound the other way still aligns). A sample on one face of a thin wall
+  was pulled onto the face behind it, and a copy of a local scan moved by 3 degrees came back
+  2.9 mm off instead of 4e-9 mm. The test that moves a copy of each local scan now turns it about
+  the part's centre; it turned it about the origin, which started scans placed 300 to 600 mm away
+  10 to 15 mm off.
 
 ## [0.4.0] - 2026-12-01
 
