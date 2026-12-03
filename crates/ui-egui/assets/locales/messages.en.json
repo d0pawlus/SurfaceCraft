@@ -220,6 +220,7 @@
   "part_share_out_of_range": "part_share must be within 0..=1",
   "patches_stay_flipped_against_the_scan": "{} patches stay flipped against the scan after repair; retopologise again (fewer quads) or clean the region",
   "path_and_store_dir_empty": "`path` and `store_dir` must not be empty",
+  "picked_file_not_held": "{} is not held (already read or never picked); pick the file again",
   "plane_definition_invalid": "plane needs `normal`, or `x` and `y`, finite and non-degenerate",
   "plane_misses_mesh": "the plane does not cut the mesh",
   "point_cloud_failed": "point cloud: {}",

@@ -20,6 +20,7 @@ pub mod job;
 pub mod json_lines;
 pub mod message;
 pub mod messages;
+pub mod picked;
 pub mod replay;
 pub mod session;
 
@@ -28,4 +29,5 @@ pub use display::DisplayItem;
 pub use error::EngineError;
 pub use job::{Finished, Job, JobPoll};
 pub use message::{Detail, Message};
+pub use picked::PickedFiles;
 pub use session::{LogEntry, ScriptReport, ScriptStep, Session};

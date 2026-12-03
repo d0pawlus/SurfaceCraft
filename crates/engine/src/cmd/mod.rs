@@ -398,8 +398,16 @@ pub fn require_files(s: &Session) -> CmdResult<()> {
     if s.allow_files { Ok(()) } else { Err(CmdError::unavailable(msg::common::FILES_UNAVAILABLE_WORKS_ON_DISK, [])) }
 }
 
-/// Reads a file, refusing when the session has no file access.
+/// Reads a file, refusing when the session has no file access. A `picked:` path is a file the
+/// user picked in the interface ([`crate::picked`]): it is taken out of the session's store, with
+/// or without file access, and a second read of it fails.
 pub fn read_file(s: &Session, path: &str) -> CmdResult<Vec<u8>> {
+    if crate::PickedFiles::is_picked(path) {
+        return s
+            .picked
+            .take(path)
+            .ok_or_else(|| CmdError::failed(msg::common::PICKED_FILE_NOT_HELD, [path.to_string()]));
+    }
     if !s.allow_files {
         return Err(CmdError::unavailable(msg::common::FILES_UNAVAILABLE_PASS_DATA_INLINE, []));
     }

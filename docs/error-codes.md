@@ -97,6 +97,7 @@ keeps its code; a message with another meaning gets another code.
 | `give_region_or_mesh` | give `region` or `mesh` |
 | `give_region_or_mesh_and_triangles` | give `region`, or `mesh` and `triangles` |
 | `object_kind_mismatch` | {} is a {}, not a {} |
+| `picked_file_not_held` | {} is not held (already read or never picked); pick the file again |
 | `min_within_out_of_range` | min_within must be within 0..=1 |
 | `must_be_a_positive_number` | {} must be a positive number |
 | `no_body` | no body {} |

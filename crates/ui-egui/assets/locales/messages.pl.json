@@ -220,6 +220,7 @@
   "part_share_out_of_range": "part_share musi mieścić się w zakresie 0..=1",
   "patches_stay_flipped_against_the_scan": "po naprawie płaty odwrócone względem skanu: {}; ponownie przeprowadź retopologię (mniej czworokątów) albo oczyść region",
   "path_and_store_dir_empty": "„path” i „store_dir” nie mogą być puste",
+  "picked_file_not_held": "{} nie jest już w pamięci (został wczytany albo nie był wybrany); wybierz plik ponownie",
   "plane_definition_invalid": "płaszczyzna wymaga pola „Normalna” albo pól „Kierunek X” i „Kierunek Y”, o wartościach skończonych i niezdegenerowanych",
   "plane_misses_mesh": "płaszczyzna nie przecina siatki",
   "point_cloud_failed": "chmura punktów: {}",

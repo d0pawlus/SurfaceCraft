@@ -56,6 +56,9 @@ pub const TOLERANCE_MUST_BE_A_POSITIVE_NUMBER: Message =
 /// `tolerance must be positive`
 pub const TOLERANCE_MUST_BE_POSITIVE: Message =
     Message::new("tolerance_must_be_positive", "tolerance must be positive");
+/// `{} is not held (already read or never picked); pick the file again`
+pub const PICKED_FILE_NOT_HELD: Message =
+    Message::new("picked_file_not_held", "{} is not held (already read or never picked); pick the file again");
 /// `triangle {} out of range`
 pub const TRIANGLE_OUT_OF_RANGE: Message = Message::new("triangle_out_of_range", "triangle {} out of range");
 
@@ -70,6 +73,7 @@ pub const ALL: &[Message] = &[
     GIVE_REGION_OR_MESH,
     GIVE_REGION_OR_MESH_AND_TRIANGLES,
     OBJECT_KIND_MISMATCH,
+    PICKED_FILE_NOT_HELD,
     MIN_WITHIN_OUT_OF_RANGE,
     MUST_BE_A_POSITIVE_NUMBER,
     NO_BODY,
