@@ -10,6 +10,7 @@ use super::{Catalog, Lang, lang, message_templates_pl, parse, translate_message}
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::OnceLock;
+use surfacecraft_engine::message::Coded;
 use surfacecraft_engine::message::fill;
 use surfacecraft_engine::messages::session as engine;
 use surfacecraft_engine::{EngineError, Message};
@@ -170,5 +171,41 @@ pub fn failure_message(outcome: &Value) -> String {
     match Failure::from_json(outcome) {
         Some(f) => f.text(lang()),
         None => super::engine_message(&outcome.as_str().map_or_else(|| outcome.to_string(), str::to_string)),
+    }
+}
+
+/// The `x_coded` list of a result field `x` (a note, the message of an issue): the codes and values
+/// the engine gave next to its English text. A result written before these fields existed, or a
+/// malformed entry, gives fewer entries or none, which is why [`coded_text`] keeps the English text.
+#[must_use]
+pub fn coded_list(value: &Value, field: &str) -> Vec<Coded> {
+    let Some(list) = value.get(format!("{field}_coded")).and_then(Value::as_array) else { return Vec::new() };
+    list.iter()
+        .filter_map(|entry| {
+            let code = entry.get("code").and_then(Value::as_str)?.to_string();
+            let args = entry
+                .get("args")
+                .and_then(Value::as_array)
+                .map(|a| a.iter().map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_string)).collect())
+                .unwrap_or_default();
+            Some(Coded { code, args })
+        })
+        .collect()
+}
+
+/// A text of a result in the interface language. In Polish each part in `coded` is said from the
+/// template of its code, the parts joined with `; ` as the engine joins them; a text with no code
+/// (or a code this build does not know) is matched against the English-text templates, which is what
+/// free text of the kernel needs, and otherwise shown as the engine wrote it.
+#[must_use]
+pub fn coded_text(text: &str, coded: &[Coded]) -> String {
+    if lang() == Lang::En {
+        return text.to_string();
+    }
+    let templates: Option<Vec<String>> =
+        coded.iter().map(|c| messages_pl().get(&c.code).map(|t| fill(t, &c.args))).collect();
+    match templates {
+        Some(parts) if !parts.is_empty() => parts.join("; "),
+        _ => super::engine_message(text),
     }
 }

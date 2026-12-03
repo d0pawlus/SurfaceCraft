@@ -123,9 +123,20 @@ fn run_one(path: &std::path::Path) -> Result<Report, String> {
     s.execute("mesh.import", json!({"path": path.to_string_lossy(), "name": "moved"})).map_err(e)?;
     // the same clean-up as `scan`, so both copies hold the same vertices
     s.execute("mesh.clean", json!({"object": "moved", "fill_holes_max_edges": 300})).map_err(e)?;
+    // the motion turns about the centre of the part's box, not about the origin: a scan placed
+    // hundreds of mm from the origin would otherwise start 10 to 15 mm off (3 degrees at 600 mm),
+    // far beyond the small known motion this gate means (corpus C04 and C10, 2026-12-02)
+    let info = s.execute("mesh.info", json!({"object": "moved"})).map_err(e)?;
+    let centre: Vec<f64> = (0..3)
+        .map(|k| 0.5 * (info["bbox_min"][k].as_f64().unwrap_or(0.0) + info["bbox_max"][k].as_f64().unwrap_or(0.0)))
+        .collect();
+    let back: Vec<f64> = centre.iter().map(|c| -c).collect();
+    let shift = [1.5, -0.8, 0.6];
+    let forth: Vec<f64> = centre.iter().zip(shift).map(|(c, d)| c + d).collect();
+    s.execute("mesh.transform", json!({"object": "moved", "translate": back})).map_err(e)?;
     s.execute(
         "mesh.transform",
-        json!({"object": "moved", "rotate": {"axis": [0.3, 0.2, 1.0], "degrees": 3.0}, "translate": [1.5, -0.8, 0.6]}),
+        json!({"object": "moved", "rotate": {"axis": [0.3, 0.2, 1.0], "degrees": 3.0}, "translate": forth}),
     )
     .map_err(e)?;
     let t = Instant::now();
