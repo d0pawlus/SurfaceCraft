@@ -1,6 +1,8 @@
-//! The desktop build must resolve eframe with its `accesskit` feature. eframe's defaults include it,
-//! but the workspace turns the defaults off, so without the feature the native window exposes no
-//! accessibility tree and a screen reader sees only the title bar.
+//! The desktop and the web build must resolve eframe with its `accesskit` feature. eframe's defaults
+//! include it, but the workspace turns the defaults off, so without the feature the native window
+//! exposes no accessibility tree and a screen reader sees only the title bar. The web app turns it
+//! on as well (measured: no change in the size of the bundle); what a screen reader in a browser
+//! gains from it has not been checked.
 //!
 //! The check reads the features cargo resolves for one package with `cargo tree -p <package> -i
 //! eframe -e features`. `cargo metadata` resolves the whole workspace at once, so the native app's
@@ -32,8 +34,8 @@ fn the_native_app_resolves_eframe_with_accesskit() {
 }
 
 #[test]
-fn the_web_app_still_resolves_eframe_without_accesskit() {
-    // a deliberate change for the web build means changing this test with it
+fn the_web_app_resolves_eframe_with_accesskit() {
+    // the feature is named in the web app's own manifest: dropping it there must fail here
     let tree = eframe_features("surfacecraft-web");
-    assert!(!tree.contains(ACCESSKIT), "the web app does not enable eframe's accesskit feature:\n{tree}");
+    assert!(tree.contains(ACCESSKIT), "the web app must enable eframe's accesskit feature:\n{tree}");
 }
